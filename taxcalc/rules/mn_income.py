@@ -17,9 +17,9 @@ Not modeled, and reported by ``coverage.py``:
 import math
 from typing import Tuple
 
-from ..models import AddonTaxResult, MNResult, Policy, TaxResult, TaxUnit
+from ..models import AddonTaxResult, FederalIncomeResult, MNIncomeResult, Policy, TaxUnit
 from ..params import param
-from .base_rules import _bracket_tax
+from .brackets import bracket_tax
 
 
 def _standard_deduction(
@@ -84,9 +84,9 @@ def _dependent_exemptions(
     return total, min(reduction, total)
 
 
-def compute_mn_return(
+def compute_mn_income(
     unit: TaxUnit, policy: Policy, federal_agi: float
-) -> MNResult:
+) -> MNIncomeResult:
     """Compute Minnesota taxable income and tax from federal AGI."""
     treasury = unit.income.us_treasury_interest
     mn_agi = max(0.0, federal_agi - treasury)
@@ -108,7 +108,7 @@ def compute_mn_return(
     )
     brackets = param(policy, "brackets", unit.filing_status.value)
 
-    return MNResult(
+    return MNIncomeResult(
         federal_agi=federal_agi,
         treasury_subtraction=treasury,
         standard_deduction_before_limitation=standard,
@@ -116,13 +116,13 @@ def compute_mn_return(
         dependent_exemptions_before_phaseout=exemptions,
         dependent_exemption_phaseout=exemption_phaseout,
         mn_taxable_income=mn_taxable_income,
-        tax=_bracket_tax(mn_taxable_income, brackets),
+        tax=bracket_tax(mn_taxable_income, brackets),
     )
 
 
 def compute_mn_tax(
-    unit: TaxUnit, policy: Policy, income_result: TaxResult
+    unit: TaxUnit, policy: Policy, income_result: FederalIncomeResult
 ) -> AddonTaxResult:
     """Add-on rule entry point: Minnesota tax on the federal AGI."""
-    result = compute_mn_return(unit, policy, income_result.agi)
+    result = compute_mn_income(unit, policy, income_result.agi)
     return AddonTaxResult(amount=result.tax, detail=result)

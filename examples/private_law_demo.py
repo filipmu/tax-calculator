@@ -41,7 +41,7 @@ def main() -> None:
     )
 
     policies = {
-        "income": build_policy("federal", "income", 2024, pack=pack),
+        "Fed": build_policy("federal", "income", 2024, pack=pack),
         "niit": build_policy("federal", "niit", 2024, pack=pack),
     }
 
@@ -56,7 +56,7 @@ def main() -> None:
     print(f"pack:         {result.pack_name}")
     print(f"authoritative: {result.authoritative}")
     print(f"AGI:          {result.agi:,.2f}")
-    print(f"income tax:   {result.parts['income']:,.2f}")
+    print(f"income tax:   {result.parts['Fed']:,.2f}")
     print(f"NIIT:         {result.parts['niit']:,.2f}")
     print(f"total:        {result.total_tax:,.2f}")
 

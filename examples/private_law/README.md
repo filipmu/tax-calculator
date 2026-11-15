@@ -44,7 +44,7 @@ from taxcalc import build_policy, compute_return, load_pack
 
 pack = load_pack("private_law.pack")
 policies = {
-    "income": build_policy("federal", "income", 2024, pack=pack),
+    "Fed": build_policy("federal", "income", 2024, pack=pack),
     "niit": build_policy("federal", "niit", 2024, pack=pack),
     "MN": build_policy("MN", "income", 2024, pack=pack),
 }

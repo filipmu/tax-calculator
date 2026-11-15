@@ -69,7 +69,7 @@ from taxcalc import build_policy, compute_return, load_pack
 
 pack = load_pack("my_private_law.pack")
 policy = build_policy("federal", "income", 2025, pack=pack)
-result = compute_return(unit, {"income": policy}, pack=pack)
+result = compute_return(unit, {"Fed": policy}, pack=pack)
 ```
 
 There is no global active pack and no fallback: the pack you pass is the only
@@ -319,13 +319,13 @@ If you change `compute_taxable_income` directly, you silently change 2023 and
 
 ### 3b. Write the new function
 
-File: `taxcalc/rules/base_rules.py`
+File: `taxcalc/rules/federal_income.py`
 
 ```python
 from dataclasses import replace
 
 from taxcalc.models import CapitalGainDetail, TaxableIncome
-from taxcalc.rules.deduction_rules import compute_deductions
+from taxcalc.rules.federal_deductions import compute_deductions
 
 
 def compute_taxable_income_2025(
@@ -367,10 +367,10 @@ RULE_SETS = {
     ("federal", "income"): [
         RuleSet(
             effective=(date(2023, 1, 1), date(2025, 12, 31)),
-            compute_agi=base_rules.compute_agi,
-            compute_taxable_income=base_rules.compute_taxable_income,
-            compute_pre_credit_tax=base_rules.compute_pre_credit_tax,
-            compute_credits=base_rules.compute_credits,
+            compute_agi=federal_income.compute_agi,
+            compute_taxable_income=federal_income.compute_taxable_income,
+            compute_pre_credit_tax=federal_income.compute_pre_credit_tax,
+            compute_credits=federal_income.compute_credits,
         ),
     ],
 }
@@ -384,18 +384,18 @@ RULE_SETS = {
         # 2023-2024: original rules
         RuleSet(
             effective=(date(2023, 1, 1), date(2024, 12, 31)),
-            compute_agi=base_rules.compute_agi,
-            compute_taxable_income=base_rules.compute_taxable_income,
-            compute_pre_credit_tax=base_rules.compute_pre_credit_tax,
-            compute_credits=base_rules.compute_credits,
+            compute_agi=federal_income.compute_agi,
+            compute_taxable_income=federal_income.compute_taxable_income,
+            compute_pre_credit_tax=federal_income.compute_pre_credit_tax,
+            compute_credits=federal_income.compute_credits,
         ),
         # 2025 onwards: same rules except taxable income
         RuleSet(
             effective=(date(2025, 1, 1), date.max),
-            compute_agi=base_rules.compute_agi,
-            compute_taxable_income=base_rules.compute_taxable_income_2025,
-            compute_pre_credit_tax=base_rules.compute_pre_credit_tax,
-            compute_credits=base_rules.compute_credits,
+            compute_agi=federal_income.compute_agi,
+            compute_taxable_income=federal_income.compute_taxable_income_2025,
+            compute_pre_credit_tax=federal_income.compute_pre_credit_tax,
+            compute_credits=federal_income.compute_credits,
         ),
     ],
 }
@@ -426,27 +426,27 @@ An add-on tax has the signature:
 addon_tax(unit, policy, income_result) -> float | AddonTaxResult
 ```
 
-`income_result` is the already-computed `TaxResult`, so an add-on can use AGI,
-taxable income, and `capital_gains` (the Schedule D worksheet result) without
-recomputing them.
+`income_result` is the already-computed `FederalIncomeResult`, so an add-on can
+use AGI, taxable income, and `capital_gains` (the Schedule D worksheet result)
+without recomputing them.
 
 Return a plain `float` for an amount only (`compute_niit` does this), or
 `AddonTaxResult(amount=..., detail=...)` when intermediate figures are worth
 reporting. The amount goes into `ReturnResult.parts[tax]` and the detail into
-`ReturnResult.detail[tax]`; `compute_mn_tax` in `rules/mn_rules.py` returns an
-`MNResult` this way.
+`ReturnResult.detail[tax]`; `compute_mn_tax` in `rules/mn_income.py` returns an
+`MNIncomeResult` this way.
 
 A state income tax is an add-on with its own policy. The mapping key is the
 add-on name in the pack; the policy's jurisdiction is separate:
 
 ```python
 policies = {
-    "income": build_policy("federal", "income", 2024),
+    "Fed": build_policy("federal", "income", 2024),
     "MN": build_policy("MN", "income", 2024),
 }
 ```
 
-`federal_combine` sums `"income"`, `"niit"`, and `"MN"`. A state with no data
+`federal_combine` sums every part. A state with no data
 for the requested year fails in `build_policy` exactly like a missing federal
 parameter, so a new year cannot silently reuse last year's brackets.
 
@@ -579,14 +579,14 @@ list in `main()`.
 
 ```python
 def test_income_2025() -> None:
-    result = compute_tax(make_taxpayer(), build_policy("federal", "income", 2025))
+    result = compute_federal_income_tax(make_taxpayer(), build_policy("federal", "income", 2025))
     assert result.taxable_income == 570000.0
     assert result.pre_credit_tax == 138594.5
     assert result.net_tax == 134594.5
 
 
 def test_2025_does_not_change_2024() -> None:
-    result = compute_tax(make_taxpayer(), build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(make_taxpayer(), build_policy("federal", "income", 2024))
     assert result.net_tax == 129529.5
 
 
@@ -628,11 +628,11 @@ Add a cell after the 2024 comparison:
 
 ```python
 fed_2025 = build_policy("federal", "income", 2025)
-print("2025:", compute_tax(taxpayer, fed_2025))
+print("2025:", compute_federal_income_tax(taxpayer, fed_2025))
 
-print("2023:", compute_tax(taxpayer, build_policy("federal", "income", 2023)))
-print("2024:", compute_tax(taxpayer, build_policy("federal", "income", 2024)))
-print("2025:", compute_tax(taxpayer, build_policy("federal", "income", 2025)))
+print("2023:", compute_federal_income_tax(taxpayer, build_policy("federal", "income", 2023)))
+print("2024:", compute_federal_income_tax(taxpayer, build_policy("federal", "income", 2024)))
+print("2025:", compute_federal_income_tax(taxpayer, build_policy("federal", "income", 2025)))
 ```
 
 Running side by side is the fastest sanity check that you did not disturb past
@@ -658,7 +658,7 @@ Then run the notebook top to bottom. `test_installation.py` checks the legacy
 ## Step 7 — Commit
 
 ```bash
-git add taxcalc/params.py taxcalc/rules/base_rules.py taxcalc/rules/rulesets.py \
+git add taxcalc/params.py taxcalc/rules/federal_income.py taxcalc/rules/rulesets.py \
         test_proto2.py "examples/Test policy data changes.ipynb"
 git commit -m "Add 2025 tax year parameters and standard deduction phase-out"
 ```
@@ -673,7 +673,7 @@ For a year where **numbers and a rule change**:
    - Add `yearly(2025, {...})` to every `yearly` parameter for that tax.
    - Leave `since(...)` parameters alone.
    - Add any new parameters with `since(2025, {...})`.
-2. `taxcalc/rules/base_rules.py` (or a new module)
+2. `taxcalc/rules/federal_income.py` (or a new module)
    - Add the new rule function. No dollar amounts inside it.
 3. `taxcalc/rules/rulesets.py`
    - End the old `RuleSet` range at 2024-12-31.

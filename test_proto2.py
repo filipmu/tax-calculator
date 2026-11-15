@@ -5,10 +5,12 @@ Run with:
     python test_proto2.py
 """
 
+from dataclasses import dataclass
 from datetime import date
 import warnings
 
 from taxcalc import (
+    AddonTaxResult,
     AmbiguousVersionError,
     AvailabilityError,
     CoverageIssue,
@@ -17,7 +19,7 @@ from taxcalc import (
     Income,
     ItemizedDeductions,
     LawPack,
-    MNResult,
+    MNIncomeResult,
     MissingParameterError,
     NoEffectiveVersionError,
     Person,
@@ -27,9 +29,10 @@ from taxcalc import (
     build_policy,
     check_coverage,
     compute_deductions,
-    compute_mn_return,
+    compute_federal_income_tax,
+    compute_mn_income,
     compute_return,
-    compute_tax,
+    format_return_report,
     get_ruleset,
     load_pack,
     optional_param,
@@ -162,7 +165,7 @@ def single_unit(**income_fields) -> TaxUnit:
 
 
 def test_income_2023_regression() -> None:
-    result = compute_tax(make_taxpayer(), build_policy("federal", "income", 2023))
+    result = compute_federal_income_tax(make_taxpayer(), build_policy("federal", "income", 2023))
     # The $100,000 long-term gain and $45,000 of qualified dividends are now
     # taxed at preferential rates instead of ordinary rates.  The $4,000
     # tentative child credit is fully phased out at this AGI.
@@ -175,7 +178,7 @@ def test_income_2023_regression() -> None:
 
 
 def test_income_2024() -> None:
-    result = compute_tax(make_taxpayer(), build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(make_taxpayer(), build_policy("federal", "income", 2024))
     assert result.pre_credit_tax == 106979.0
     assert result.net_tax == 106979.0
     assert result.preferential_tax == 21750.0
@@ -184,13 +187,13 @@ def test_income_2024() -> None:
 
 def test_niit() -> None:
     policies = {
-        "income": build_policy("federal", "income", 2024),
+        "Fed": build_policy("federal", "income", 2024),
         "niit": build_policy("federal", "niit", 2024),
     }
     result = compute_return(make_taxpayer(), policies)
     # Rental income is now inside other_sched_1, so it is not part of NII.
     assert result.parts["niit"] == 6080.0  # 160000 * 3.8%
-    assert result.total_tax == result.parts["income"] + result.parts["niit"]
+    assert result.total_tax == result.parts["Fed"] + result.parts["niit"]
 
 
 def test_income_1040_lines() -> None:
@@ -210,7 +213,7 @@ def test_income_1040_lines() -> None:
             adjustments_sched_1=2_000,
         ),
     )
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
     assert result.agi == 134_000.0
 
 
@@ -233,12 +236,12 @@ def test_ruleset_no_fallback() -> None:
 def test_override_changes_result() -> None:
     unit = single_unit(wages_w2=100_000)
     unit.dependents.append(Person(age=5, relationship="child"))
-    base = compute_tax(unit, build_policy("federal", "income", 2024))
+    base = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
     hypothetical = build_policy(
         "federal", "income", 2024,
         overrides={"child_credit_amount": {"default": [4000]}},
     )
-    changed = compute_tax(unit, hypothetical)
+    changed = compute_federal_income_tax(unit, hypothetical)
     assert base.total_credits == 2000.0
     assert changed.total_credits == 4000.0
     assert changed.net_tax == base.net_tax - 2000.0
@@ -248,7 +251,7 @@ def test_example_pack_is_not_authoritative() -> None:
     assert EXAMPLE_PACK.authoritative is False
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        compute_tax(make_taxpayer(), build_policy("federal", "income", 2024))
+        compute_federal_income_tax(make_taxpayer(), build_policy("federal", "income", 2024))
     assert any("not authoritative" in str(item.message) for item in caught)
 
 
@@ -257,7 +260,7 @@ def test_return_carries_pack_identity() -> None:
         warnings.simplefilter("ignore")
         result = compute_return(
             make_taxpayer(),
-            {"income": build_policy("federal", "income", 2024)},
+            {"Fed": build_policy("federal", "income", 2024)},
         )
     assert result.pack_name == EXAMPLE_PACK.name
     assert result.authoritative is False
@@ -276,7 +279,7 @@ def test_authoritative_pack_does_not_warn() -> None:
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        result = compute_tax(
+        result = compute_federal_income_tax(
             make_taxpayer(),
             build_policy("federal", "income", 2024, pack=pack),
             pack=pack,
@@ -330,12 +333,12 @@ def test_addon_tax_is_pluggable() -> None:
         combiners=EXAMPLE_PACK.combiners,
     )
     policies = {
-        "income": build_policy("federal", "income", 2024, pack=pack),
+        "Fed": build_policy("federal", "income", 2024, pack=pack),
         "niit": build_policy("federal", "niit", 2024, pack=pack),
     }
     result = compute_return(make_taxpayer(), policies, pack=pack)
     assert result.parts["niit"] == 0.0
-    assert result.total_tax == result.parts["income"]
+    assert result.total_tax == result.parts["Fed"]
 
 
 def test_missing_addon_tax_raises() -> None:
@@ -349,7 +352,7 @@ def test_missing_addon_tax_raises() -> None:
         combiners=EXAMPLE_PACK.combiners,
     )
     policies = {
-        "income": build_policy("federal", "income", 2024, pack=pack),
+        "Fed": build_policy("federal", "income", 2024, pack=pack),
         "niit": build_policy("federal", "niit", 2024, pack=pack),
     }
     try:
@@ -367,7 +370,7 @@ def test_load_pack() -> None:
 
 
 def test_capital_gain_netting_and_preferential_rates() -> None:
-    result = compute_tax(
+    result = compute_federal_income_tax(
         single_unit(wages_w2=60_000, long_term_capital_gain_loss=10_000),
         build_policy("federal", "income", 2024),
     )
@@ -384,7 +387,7 @@ def test_capital_gain_netting_and_preferential_rates() -> None:
 
 
 def test_preferential_income_at_zero_rate() -> None:
-    result = compute_tax(
+    result = compute_federal_income_tax(
         single_unit(wages_w2=20_000, long_term_capital_gain_loss=10_000),
         build_policy("federal", "income", 2024),
     )
@@ -395,7 +398,7 @@ def test_preferential_income_at_zero_rate() -> None:
 
 
 def test_capital_loss_limit_and_carryforward() -> None:
-    result = compute_tax(
+    result = compute_federal_income_tax(
         single_unit(
             wages_w2=60_000,
             short_term_capital_gain_loss=-5_000,
@@ -411,7 +414,7 @@ def test_capital_loss_limit_and_carryforward() -> None:
 
 
 def test_capital_loss_under_limit_is_fully_deducted() -> None:
-    capital = compute_tax(
+    capital = compute_federal_income_tax(
         single_unit(wages_w2=60_000, short_term_capital_gain_loss=-2_000),
         build_policy("federal", "income", 2024),
     ).capital_gains
@@ -420,7 +423,7 @@ def test_capital_loss_under_limit_is_fully_deducted() -> None:
 
 
 def test_short_gain_offsets_long_loss() -> None:
-    capital = compute_tax(
+    capital = compute_federal_income_tax(
         single_unit(
             wages_w2=60_000,
             short_term_capital_gain_loss=5_000,
@@ -438,7 +441,7 @@ def test_short_gain_offsets_long_loss() -> None:
 
 
 def test_long_term_carryforward_reduces_preferential_gain() -> None:
-    capital = compute_tax(
+    capital = compute_federal_income_tax(
         single_unit(
             wages_w2=60_000,
             long_term_capital_gain_loss=10_000,
@@ -460,7 +463,7 @@ def test_mfs_capital_loss_limit() -> None:
             short_term_capital_gain_loss=-5_000,
         ),
     )
-    capital = compute_tax(
+    capital = compute_federal_income_tax(
         unit, build_policy("federal", "income", 2024)
     ).capital_gains
     assert capital.allowed_loss == 1_500.0
@@ -468,7 +471,7 @@ def test_mfs_capital_loss_limit() -> None:
 
 
 def test_qualified_dividends_survive_capital_loss() -> None:
-    result = compute_tax(
+    result = compute_federal_income_tax(
         single_unit(
             wages_w2=60_000,
             ordinary_dividends=2_000,
@@ -484,7 +487,7 @@ def test_qualified_dividends_survive_capital_loss() -> None:
 
 def test_capital_loss_carryforward_round_trip() -> None:
     policy = build_policy("federal", "income", 2024)
-    first = compute_tax(
+    first = compute_federal_income_tax(
         single_unit(wages_w2=60_000, short_term_capital_gain_loss=-10_000),
         policy,
     ).capital_gains
@@ -495,7 +498,7 @@ def test_capital_loss_carryforward_round_trip() -> None:
     expected = [(3_000.0, 4_000.0), (3_000.0, 1_000.0), (1_000.0, 0.0)]
     carry = first.carryforward_short_term
     for allowed, remaining in expected:
-        detail = compute_tax(
+        detail = compute_federal_income_tax(
             single_unit(
                 wages_w2=60_000,
                 short_term_capital_loss_carryforward=carry,
@@ -508,7 +511,7 @@ def test_capital_loss_carryforward_round_trip() -> None:
 
 
 def test_coverage_reports_partial_inputs() -> None:
-    policies = {"income": build_policy("federal", "income", 2024)}
+    policies = {"Fed": build_policy("federal", "income", 2024)}
     unit = single_unit(
         wages_w2=100_000,
         other_sched_1=5_000,
@@ -538,7 +541,7 @@ def test_coverage_reports_partial_inputs() -> None:
 def test_refundable_ctc_is_flagged() -> None:
     unit = single_unit(wages_w2=10_000)
     unit.dependents.append(Person(age=5, relationship="child"))
-    policies = {"income": build_policy("federal", "income", 2024)}
+    policies = {"Fed": build_policy("federal", "income", 2024)}
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -546,13 +549,13 @@ def test_refundable_ctc_is_flagged() -> None:
     assert "refundable-ctc-unmodeled" in {
         issue.code for issue in result.coverage
     }
-    assert result.parts["income"] == 0.0
+    assert result.parts["Fed"] == 0.0
 
 
 def test_ctc_phaseout_reduces_the_family_credit() -> None:
     unit = single_unit(wages_w2=210_000)
     unit.dependents.append(Person(age=5, relationship="child"))
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     credits = result.credits
     assert credits.qualifying_children == 1
@@ -566,7 +569,7 @@ def test_ctc_phaseout_reduces_the_family_credit() -> None:
 def test_ctc_phaseout_rounds_up_partial_thousands() -> None:
     unit = single_unit(wages_w2=200_500)
     unit.dependents.append(Person(age=5, relationship="child"))
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     # $500 over the threshold is one $1,000 increment.
     assert result.credits.family_credit_phaseout == 50.0
@@ -579,7 +582,7 @@ def test_other_dependent_credit_matches_the_spreadsheet() -> None:
         Person(age=17, relationship="child"),
         Person(age=19, relationship="child"),
     ]
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     credits = result.credits
     assert credits.qualifying_children == 0
@@ -596,7 +599,7 @@ def test_mixed_child_and_other_dependent() -> None:
         Person(age=5, relationship="child"),
         Person(age=18, relationship="child"),
     ]
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     credits = result.credits
     assert credits.qualifying_children == 1
@@ -612,7 +615,7 @@ def test_other_dependent_credit_is_part_of_the_phaseout() -> None:
         Person(age=17, relationship="child"),
         Person(age=19, relationship="child"),
     ]
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     # The $1,000 family credit is reduced by $500, not by a separate ODC rule.
     assert result.credits.family_credit_before_phaseout == 1_000.0
@@ -626,7 +629,7 @@ def test_section_199a_reit_deduction() -> None:
         ordinary_dividends=5_000,
         qualified_reit_income=2_000,
     )
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     assert result.agi == 105_000.0
     # 20% x 2,000 REIT income, well inside the overall limitation.
@@ -641,7 +644,7 @@ def test_section_199a_limit_uses_net_capital_gain() -> None:
         qualified_reit_income=20_000,
         long_term_capital_gain_loss=50_000,
     )
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     assert result.agi == 80_000.0
     # 20% x (65,400 taxable before QBI - 50,000 net capital gain) = 3,080,
@@ -653,7 +656,7 @@ def test_section_199a_limit_uses_net_capital_gain() -> None:
 def test_foreign_tax_credit_is_applied() -> None:
     unit = single_unit(wages_w2=100_000)
     unit.foreign_tax_credit = 500
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     assert result.credits.foreign_tax_credit == 500.0
     assert result.credits.allowed == 500.0
@@ -663,7 +666,7 @@ def test_foreign_tax_credit_is_applied() -> None:
 def test_foreign_tax_credit_is_limited_to_tax() -> None:
     unit = single_unit(wages_w2=10_000)
     unit.foreign_tax_credit = 500
-    result = compute_tax(unit, build_policy("federal", "income", 2024))
+    result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     assert result.pre_credit_tax == 0.0
     assert result.credits.foreign_tax_credit == 500.0
@@ -715,7 +718,7 @@ def test_reit_and_foreign_credit_input_validation() -> None:
 def test_foreign_tax_credit_coverage() -> None:
     unit = single_unit(wages_w2=100_000)
     unit.foreign_tax_credit = 500
-    policies = {"income": build_policy("federal", "income", 2024)}
+    policies = {"Fed": build_policy("federal", "income", 2024)}
     codes = {issue.code for issue in check_coverage(unit, policies)}
     assert "foreign-tax-credit-limit-unmodeled" in codes
 
@@ -742,7 +745,7 @@ def test_spreadsheet_like_return_with_odc_reit_and_ftc() -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = compute_tax(
+        result = compute_federal_income_tax(
             unit, build_policy("federal", "income", 2024)
         )
 
@@ -758,7 +761,7 @@ def test_spreadsheet_like_return_with_odc_reit_and_ftc() -> None:
 
 def test_coverage_mode_is_validated() -> None:
     unit = single_unit(wages_w2=100_000)
-    policies = {"income": build_policy("federal", "income", 2024)}
+    policies = {"Fed": build_policy("federal", "income", 2024)}
     try:
         compute_return(unit, policies, coverage="nope")
     except ValueError as exc:
@@ -803,7 +806,7 @@ def test_age_65_stops_the_calculation() -> None:
         primary=Person(age=65, blind=True),
         income=Income(wages_w2=100_000),
     )
-    policies = {"income": build_policy("federal", "income", 2024)}
+    policies = {"Fed": build_policy("federal", "income", 2024)}
 
     try:
         compute_return(unit, policies)
@@ -868,7 +871,7 @@ def test_itemized_deductions_beat_the_standard_deduction() -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = compute_tax(unit, build_policy("federal", "income", 2024))
+        result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     deductions = result.deductions
     assert deductions is not None
@@ -892,7 +895,7 @@ def test_standard_deduction_wins_when_itemized_is_smaller() -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = compute_tax(unit, build_policy("federal", "income", 2024))
+        result = compute_federal_income_tax(unit, build_policy("federal", "income", 2024))
 
     assert result.deductions.itemized == 2_000.0
     assert result.deductions.used == 14_600.0
@@ -968,7 +971,7 @@ def test_itemized_deductions_reject_negative_amounts() -> None:
 
 
 def test_itemized_coverage_checks() -> None:
-    policies = {"income": build_policy("federal", "income", 2024)}
+    policies = {"Fed": build_policy("federal", "income", 2024)}
     unit = TaxUnit(
         filing_status=FilingStatus.SINGLE,
         primary=Person(age=40),
@@ -999,7 +1002,7 @@ def test_mn_tax_from_federal_agi() -> None:
         primary=Person(age=40),
         income=Income(wages_w2=100_000),
     )
-    result = compute_mn_return(
+    result = compute_mn_income(
         unit, build_policy("MN", "income", 2024), 100_000
     )
     assert result.federal_agi == 100_000.0
@@ -1019,7 +1022,7 @@ def test_mn_subtracts_us_treasury_interest() -> None:
             us_treasury_interest=4_000,
         ),
     )
-    result = compute_mn_return(
+    result = compute_mn_income(
         unit, build_policy("MN", "income", 2024), 110_000
     )
     assert result.treasury_subtraction == 4_000.0
@@ -1037,7 +1040,7 @@ def test_mn_limitation_uses_federal_agi_before_subtractions() -> None:
             us_treasury_interest=50_000,
         ),
     )
-    result = compute_mn_return(
+    result = compute_mn_income(
         unit, build_policy("MN", "income", 2024), 300_000
     )
     # The worksheet uses Form M1 line 1 (federal AGI), not MN AGI after the
@@ -1052,7 +1055,7 @@ def test_mn_standard_deduction_limitation() -> None:
         primary=Person(age=40),
         income=Income(wages_w2=300_000),
     )
-    result = compute_mn_return(
+    result = compute_mn_income(
         unit, build_policy("MN", "income", 2024), 300_000
     )
     # 3% x (300,000 - 232,500), below the 80% cap.
@@ -1069,7 +1072,7 @@ def test_mn_dependent_exemption_phaseout() -> None:
         income=Income(wages_w2=300_000),
         dependents=[Person(age=5)],
     )
-    result = compute_mn_return(
+    result = compute_mn_income(
         unit, build_policy("MN", "income", 2024), 300_000
     )
     # 5,050 total; 67,450 over the threshold / 2,500 = 27 steps x 2%.
@@ -1086,7 +1089,7 @@ def test_mn_mfs_thresholds_are_halved() -> None:
         spouse=Person(age=40),
         income=Income(wages_w2=150_000),
     )
-    result = compute_mn_return(
+    result = compute_mn_income(
         unit, build_policy("MN", "income", 2024), 150_000
     )
     # 3% x (150,000 - 116,250), below the 80% cap.
@@ -1101,7 +1104,7 @@ def test_mn_tax_is_an_addon() -> None:
         income=Income(wages_w2=100_000),
     )
     policies = {
-        "income": build_policy("federal", "income", 2024),
+        "Fed": build_policy("federal", "income", 2024),
         "MN": build_policy("MN", "income", 2024),
     }
     result = compute_return(unit, policies)
@@ -1109,8 +1112,8 @@ def test_mn_tax_is_an_addon() -> None:
     assert round(
         result.total_tax,
         2,
-    ) == round(result.parts["income"] + result.parts["MN"], 2)
-    assert isinstance(result.detail["MN"], MNResult)
+    ) == round(result.parts["Fed"] + result.parts["MN"], 2)
+    assert isinstance(result.detail["MN"], MNIncomeResult)
     assert result.detail["MN"].mn_taxable_income == 85_425.0
 
 
@@ -1126,7 +1129,7 @@ def test_mn_coverage_checks() -> None:
         itemized=ItemizedDeductions(mortgage_interest=10_000),
     )
     policies = {
-        "income": build_policy("federal", "income", 2024),
+        "Fed": build_policy("federal", "income", 2024),
         "MN": build_policy("MN", "income", 2024),
     }
     codes = {issue.code for issue in check_coverage(unit, policies)}
@@ -1154,6 +1157,142 @@ def test_us_treasury_interest_cannot_exceed_taxable_interest() -> None:
         assert "us_treasury_interest" in str(exc)
     else:
         raise AssertionError("expected treasury interest above taxable to raise")
+
+
+def test_format_return_report_sections_and_totals() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(wages_w2=100_000),
+    )
+    policies = {
+        "Fed": build_policy("federal", "income", 2024),
+        "niit": build_policy("federal", "niit", 2024),
+        "MN": build_policy("MN", "income", 2024),
+    }
+    result = compute_return(unit, policies)
+    report = format_return_report(result)
+
+    assert "Tax return — 2024" in report
+    assert "Fed:" in report
+    assert "niit:" in report
+    assert "MN:" in report
+    assert "AGI:" in report
+    assert "Total tax:" in report
+
+
+def test_format_return_report_renders_nested_detail() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(
+            wages_w2=100_000,
+            ordinary_dividends=5_000,
+            long_term_capital_gain_loss=50_000,
+        ),
+        dependents=[Person(age=18, relationship="child")],
+    )
+    result = compute_return(
+        unit, {"Fed": build_policy("federal", "income", 2024)}
+    )
+    report = format_return_report(result)
+
+    assert "Deductions:" in report
+    assert "Capital gains:" in report
+    assert "Credits:" in report
+
+
+def test_format_return_report_includes_coverage() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(wages_w2=100_000, other_sched_1=100),
+    )
+    result = compute_return(
+        unit,
+        {"Fed": build_policy("federal", "income", 2024)},
+        coverage="warn",
+    )
+    report = format_return_report(result)
+
+    assert "Coverage:" in report
+    assert "other-sched-1-unmodeled" in report
+
+
+def test_format_return_report_marks_non_authoritative_pack() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(wages_w2=100_000),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = compute_return(
+            unit,
+            {"Fed": build_policy("federal", "income", 2024)},
+            coverage="off",
+        )
+    report = format_return_report(result)
+
+    assert "(not authoritative)" in report
+
+
+def test_format_return_report_include_zero() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(wages_w2=100_000),
+    )
+    result = compute_return(
+        unit, {"Fed": build_policy("federal", "income", 2024)}
+    )
+
+    concise = format_return_report(result)
+    full = format_return_report(result, include_zero=True)
+
+    assert "Preferential taxable income:" not in concise
+    assert "Preferential taxable income:" in full
+
+
+def test_format_return_report_accepts_new_addon_without_changes() -> None:
+    @dataclass
+    class SurtaxDetail:
+        base: float = 0.0
+        rate: float = 0.0
+
+    def compute_surtax(unit, policy, income_result):
+        return AddonTaxResult(
+            amount=100.0,
+            detail=SurtaxDetail(base=income_result.agi, rate=0.01),
+        )
+
+    pack = LawPack(
+        name="report-test",
+        authoritative=True,
+        provenance="report test pack",
+        catalog=EXAMPLE_PACK.catalog,
+        rule_sets=EXAMPLE_PACK.rule_sets,
+        addon_taxes={"surtax": compute_surtax},
+        combiners=EXAMPLE_PACK.combiners,
+    )
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(wages_w2=100_000),
+    )
+    result = compute_return(
+        unit,
+        {
+            "Fed": build_policy("federal", "income", 2024, pack=pack),
+            "surtax": Policy(year=2024, jurisdiction="federal", tax="surtax"),
+        },
+        pack=pack,
+    )
+    report = format_return_report(result)
+
+    assert "surtax:" in report
+    assert "Base:" in report
+    assert "Rate:" in report
 
 
 def main() -> None:
@@ -1215,6 +1354,12 @@ def main() -> None:
         test_mn_coverage_checks,
         test_mn_2027_fails_loudly,
         test_us_treasury_interest_cannot_exceed_taxable_interest,
+        test_format_return_report_sections_and_totals,
+        test_format_return_report_renders_nested_detail,
+        test_format_return_report_includes_coverage,
+        test_format_return_report_marks_non_authoritative_pack,
+        test_format_return_report_include_zero,
+        test_format_return_report_accepts_new_addon_without_changes,
         test_ruleset_reuse,
         test_ruleset_no_fallback,
         test_override_changes_result,

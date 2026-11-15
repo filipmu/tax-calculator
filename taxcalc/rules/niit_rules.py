@@ -1,8 +1,10 @@
-from ..models import Policy, TaxResult, TaxUnit
+from ..models import FederalIncomeResult, Policy, TaxUnit
 from ..params import param
 
 
-def compute_niit(unit: TaxUnit, policy: Policy, income_result: TaxResult) -> float:
+def compute_niit(
+    unit: TaxUnit, policy: Policy, income_result: FederalIncomeResult
+) -> float:
     """Net Investment Income Tax.
 
     3.8% of the lesser of net investment income and MAGI above the threshold.

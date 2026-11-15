@@ -478,7 +478,7 @@ class AddonTaxResult:
 
 
 @dataclass(frozen=True)
-class MNResult:
+class MNIncomeResult:
     """Minnesota income tax and the figures that produced it.
 
     ``standard_deduction`` and ``dependent_exemptions`` are the allowed
@@ -523,8 +523,8 @@ class CoverageIssue:
 
 
 @dataclass
-class TaxResult:
-    """Core calculation results"""
+class FederalIncomeResult:
+    """Federal income tax result and the figures that produced it."""
     agi: float
     taxable_income: float
     pre_credit_tax: float
@@ -544,8 +544,9 @@ class ReturnResult:
     """Result of combining several tax policies for one return."""
     agi: float
     parts: Dict[str, float]   # tax name -> tax amount on a comparable base
-    detail: Dict[str, Any]    # tax name -> detailed result (e.g. TaxResult)
+    detail: Dict[str, Any]    # tax name -> detailed result
     total_tax: float
+    tax_year: int = 0
     # Which law produced this result: the pack's identity travels with the
     # number so illustrative output cannot be mistaken for filing-grade work.
     pack_name: str = ""
@@ -556,8 +557,8 @@ class ReturnResult:
     coverage: Tuple["CoverageIssue", ...] = ()
 
 @dataclass
-class TaxResults:
-    """Comprehensive tax calculation results"""
+class LegacyTaxResults:
+    """Comprehensive results for the legacy all-in-one calculator."""
     # Income calculations
     gross_income: float = 0.0
     agi: float = 0.0

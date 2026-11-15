@@ -12,7 +12,7 @@ delete its check in the same change.
 
 from typing import List, Mapping, Optional, Sequence
 
-from .models import CoverageIssue, Policy, TaxResult, TaxUnit
+from .models import CoverageIssue, FederalIncomeResult, Policy, TaxUnit
 from .pack import LawPack
 
 
@@ -43,7 +43,13 @@ def check_coverage(
     """
     issues: List[CoverageIssue] = []
 
-    if "income" not in policies:
+    def has_tax(jurisdiction: str, tax: str) -> bool:
+        return any(
+            policy.jurisdiction == jurisdiction and policy.tax == tax
+            for policy in policies.values()
+        )
+
+    if not has_tax("federal", "income"):
         return issues
 
     income = unit.income
@@ -139,7 +145,7 @@ def check_coverage(
 
     # Minnesota starts from federal AGI, so its own deduction, exemptions, and
     # subtractions are a separate set of gaps.
-    if "MN" in policies:
+    if has_tax("MN", "income"):
         if unit.itemized is not None:
             issues.append(CoverageIssue(
                 code="mn-itemized-deductions-unmodeled",
@@ -239,7 +245,7 @@ def check_coverage(
 def check_result_coverage(
     unit: TaxUnit,
     policy: Policy,
-    result: TaxResult,
+    result: FederalIncomeResult,
 ) -> List[CoverageIssue]:
     """Return caveats that depend on a computed income-tax result."""
     issues: List[CoverageIssue] = []

@@ -27,10 +27,10 @@ from .models import (
     CreditDetail,
     TaxableIncome,
     AddonTaxResult,
-    MNResult,
+    MNIncomeResult,
     CoverageIssue,
-    TaxResult,
-    TaxResults,
+    FederalIncomeResult,
+    LegacyTaxResults,
     ReturnResult,
     Policy,
     Parameter,
@@ -52,15 +52,16 @@ from .params import (
 )
 
 from .rules.rulesets import get_ruleset
-from .rules.capital_gain_rules import compute_capital_gains
-from .rules.deduction_rules import compute_deductions
-from .rules.mn_rules import compute_mn_return, compute_mn_tax
+from .rules.federal_capital_gains import compute_capital_gains
+from .rules.federal_deductions import compute_deductions
+from .rules.mn_income import compute_mn_income, compute_mn_tax
 
 from .calculator import TaxCalculator, TaxCalculator2024
 
-from .pipeline import compute_tax, compute_return
+from .pipeline import compute_federal_income_tax, compute_return
 
 from .coverage import UnsupportedInputError, check_coverage
+from .report import format_return_report
 
 from .pack import LawPack, load_pack
 from .example_pack import EXAMPLE_PACK
@@ -86,10 +87,10 @@ __all__ = [
     "CreditDetail",
     "TaxableIncome",
     "AddonTaxResult",
-    "MNResult",
+    "MNIncomeResult",
     "CoverageIssue",
-    "TaxResults",
-    "TaxResult",
+    "LegacyTaxResults",
+    "FederalIncomeResult",
     "ReturnResult",
     "Policy",
     "Parameter",
@@ -110,17 +111,18 @@ __all__ = [
     "get_ruleset",
     "compute_capital_gains",
     "compute_deductions",
-    "compute_mn_return",
+    "compute_mn_income",
     "compute_mn_tax",
     # Law packs
     "LawPack",
     "load_pack",
     "EXAMPLE_PACK",
     # Calculators
-    "compute_tax",
+    "compute_federal_income_tax",
     "compute_return",
     "check_coverage",
     "UnsupportedInputError",
+    "format_return_report",
     "TaxCalculator",
     "TaxCalculator2024",
     # Config helpers

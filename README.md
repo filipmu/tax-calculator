@@ -58,8 +58,22 @@ law means adding a new snapshot and ending the old one, never editing history.
 ### One return pipeline
 
 `compute_return(unit, policies)` computes AGI once, runs each tax, and combines
-the parts. `compute_tax(unit, policy)` remains as a single-tax convenience
-wrapper.
+the parts. `compute_federal_income_tax(unit, policy)` is the single-tax
+convenience wrapper for a federal income policy.
+
+### Reporting
+
+`format_return_report(result)` renders a `ReturnResult` as text. The report is
+structural: it walks `parts` and `detail` and formats dataclass fields
+generically, so a new tax or detail field appears without a report change. Part
+keys are used verbatim as section labels (`Fed`, `niit`, `MN`).
+
+```python
+from taxcalc import format_return_report
+
+print(format_return_report(result))
+print(format_return_report(result, include_zero=True))  # full audit
+```
 
 ### Law packs: private law, public engine
 
@@ -75,11 +89,11 @@ parameters and rules can live entirely outside the package and be loaded
 explicitly:
 
 ```python
-from taxcalc import build_policy, compute_tax, load_pack
+from taxcalc import build_policy, compute_federal_income_tax, load_pack
 
 pack = load_pack("my_private_law.pack")   # module outside this package
 policy = build_policy("federal", "income", 2024, pack=pack)
-result = compute_tax(unit, policy, pack=pack)
+result = compute_federal_income_tax(unit, policy, pack=pack)
 ```
 
 There is no global active pack and no fallback between packs: the pack you pass
@@ -109,8 +123,8 @@ each scenario instead of parsing warnings. Pass `coverage="warn"` to compute
 despite errors, or `coverage="off"` to suppress the checks in tight loops.
 
 Capital loss carryforwards follow the same rule: they are inputs, not state.
-Feed last year's `TaxResult.capital_gains` values back in; nothing is mutated
-or remembered.
+Feed last year's `FederalIncomeResult.capital_gains` values back in; nothing is
+mutated or remembered.
 
 ## Current coverage
 
@@ -118,9 +132,9 @@ or remembered.
 |---|---|
 | Federal income tax | Tax years 2023–2024, illustrative values |
 | Capital gains and losses | Short/long-term netting, `$3,000` loss limit (`$1,500` MFS), 0/15/20% rates on gains and qualified dividends |
-| Capital loss carryforward | Entered as an input (`Income.*_capital_loss_carryforward`); reported back on `TaxResult.capital_gains`; no state is kept |
+| Capital loss carryforward | Entered as an input (`Income.*_capital_loss_carryforward`); reported back on `FederalIncomeResult.capital_gains`; no state is kept |
 | Itemized deductions | `TaxUnit.itemized` adds Schedule A amounts. Medical 7.5%-of-AGI floor, SALT cap (including the 2025+ phase-down), mortgage interest as entered, charitable 60%-of-AGI limit with the 2026+ 0.5% floor, and the 2026+ section 68 2/37 limitation. The larger of standard and itemized is used. |
-| Child and other-dependent credits | Section 24 family credit: the child credit for dependents under 17 plus `$500` per dependent age 17+, reduced by `$50` for each `$1,000` (or fraction) of AGI above `$200,000` (`$400,000` MFJ). Reported on `TaxResult.credits`. The refundable additional child tax credit is not modeled and is flagged when it could apply. |
+| Child and other-dependent credits | Section 24 family credit: the child credit for dependents under 17 plus `$500` per dependent age 17+, reduced by `$50` for each `$1,000` (or fraction) of AGI above `$200,000` (`$400,000` MFJ). Reported on `FederalIncomeResult.credits`. The refundable additional child tax credit is not modeled and is flagged when it could apply. |
 | Section 199A / REIT | `Income.qualified_reit_income` is the 1099-DIV box 5 subset of ordinary dividends. The calculator applies the 20% deduction, limited to 20% of taxable income before the deduction less net capital gain (the Form 8995 overall limitation). |
 | Foreign tax credit | `TaxUnit.foreign_tax_credit` is the allowed Form 1116 credit from the completed return, applied as a nonrefundable credit. The Form 1116 limitation, foreign-source income, and carryover are not recomputed and are flagged. |
 | Net Investment Income Tax (NIIT) | Parameters since 2013; used with 2023–2024 income |
@@ -141,7 +155,7 @@ from taxcalc import (
     Person,
     TaxUnit,
     build_policy,
-    compute_tax,
+    compute_federal_income_tax,
 )
 
 unit = TaxUnit(
@@ -150,7 +164,9 @@ unit = TaxUnit(
     income=Income(wages_w2=100_000),
 )
 
-result = compute_tax(unit, build_policy("federal", "income", 2024))
+result = compute_federal_income_tax(
+    unit, build_policy("federal", "income", 2024)
+)
 print(result.net_tax)
 ```
 
@@ -163,17 +179,18 @@ Multiple taxes on one return:
 from taxcalc import build_policy, compute_return
 
 policies = {
-    "income": build_policy("federal", "income", 2024),
+    "Fed": build_policy("federal", "income", 2024),
     "niit": build_policy("federal", "niit", 2024),
     "MN": build_policy("MN", "income", 2024),
 }
 result = compute_return(unit, policies)
-print(result.parts["niit"], result.parts["MN"], result.total_tax)
+print(result.parts["Fed"], result.parts["niit"], result.parts["MN"])
+print(result.total_tax)
 print(result.detail["MN"].mn_taxable_income)
 ```
 
 Minnesota is an add-on tax keyed by `"MN"` in the policy mapping. Its rule
-receives the federal AGI from the income result and reports an `MNResult` in
+receives the federal AGI from the income result and reports an `MNIncomeResult` in
 `ReturnResult.detail["MN"]`.
 
 Credits and the Section 199A deduction are inputs on the unit and income:
@@ -192,7 +209,9 @@ unit = TaxUnit(
     foreign_tax_credit=484,
 )
 
-result = compute_tax(unit, build_policy("federal", "income", 2024))
+result = compute_federal_income_tax(
+    unit, build_policy("federal", "income", 2024)
+)
 print(result.credits.family_credit)          # child + other-dependent credit
 print(result.credits.foreign_tax_credit)     # allowed credit as entered
 print(result.section_199a_deduction)         # 20% REIT deduction
@@ -209,14 +228,15 @@ taxcalc/
   models.py          # TaxUnit, Income, Person, Policy, Parameter, results
   params.py          # parameter catalog, build_policy, resolver, errors
   rules/
-    base_rules.py    # AGI -> taxable income -> pre-credit tax -> credits
-    capital_gain_rules.py  # Schedule D netting and the capital-loss limit
-    deduction_rules.py     # Schedule A, section 199A, and deduction limits
-    mn_rules.py      # Minnesota Form M1 income tax
+    federal_income.py  # AGI -> taxable income -> pre-credit tax -> credits
+    federal_capital_gains.py  # Schedule D netting and the capital-loss limit
+    federal_deductions.py     # Schedule A, section 199A, and deduction limits
+    mn_income.py     # Minnesota Form M1 income tax
     niit_rules.py    # Net Investment Income Tax
     rulesets.py      # RuleSet and the example rule registry
   coverage.py        # input coverage checks (warn or stop)
-  pipeline.py        # compute_return / compute_tax / combiners
+  pipeline.py        # compute_return / compute_federal_income_tax / combiners
+  report.py          # generic text report for ReturnResult
   pack.py            # LawPack and load_pack
   example_pack.py    # EXAMPLE_PACK (illustrative, non-authoritative)
   calculator.py      # legacy calculator (upstream)

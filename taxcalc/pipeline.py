@@ -6,10 +6,16 @@ from .coverage import (
     check_coverage,
     check_result_coverage,
 )
-from .models import AddonTaxResult, Policy, ReturnResult, TaxResult, TaxUnit
+from .models import (
+    AddonTaxResult,
+    FederalIncomeResult,
+    Policy,
+    ReturnResult,
+    TaxUnit,
+)
 from .pack import LawPack, default_pack
 from .params import AvailabilityError
-from .rules.capital_gain_rules import compute_capital_gains
+from .rules.federal_capital_gains import compute_capital_gains
 from .rules.rulesets import get_ruleset
 
 
@@ -27,7 +33,7 @@ def compute_net_tax(pre_credit_tax: float, total_credits: float) -> float:
 # `parts` holds one amount per tax name. The convention (chosen so AMT can be
 # added later without reshaping the pipeline):
 #
-#   "income" -> regular income tax
+#   "Fed"    -> federal regular income tax
 #   "niit"   -> add-on tax, summed on top
 #   "MN"     -> Minnesota income tax, summed on top
 #   "amt"    -> tentative minimum tax, compared with income (future work)
@@ -36,11 +42,12 @@ def compute_net_tax(pre_credit_tax: float, total_credits: float) -> float:
 # example data; a LawPack supplies the combiners actually used.
 
 def federal_combine(parts: Mapping[str, float]) -> float:
-    return (
-        parts.get("income", 0.0)
-        + parts.get("niit", 0.0)
-        + parts.get("MN", 0.0)
-    )
+    """Add every federal part.
+
+    All current federal parts (income and the add-on taxes) are additive.  A
+    future non-additive tax such as AMT needs its own combiner logic.
+    """
+    return sum(parts.values())
 
 
 COMBINERS: Dict[str, Callable[[Mapping[str, float]], float]] = {
@@ -52,6 +59,16 @@ COMBINERS: Dict[str, Callable[[Mapping[str, float]], float]] = {
 # Return pipeline
 # -----------------------------
 
+def _find_policy_key(
+    policies: Mapping[str, Policy], jurisdiction: str, tax: str
+) -> Optional[str]:
+    """Return the caller's key for a policy with the given identity."""
+    for key, policy in policies.items():
+        if policy.jurisdiction == jurisdiction and policy.tax == tax:
+            return key
+    return None
+
+
 def compute_return(
     unit: TaxUnit,
     policies: Mapping[str, Policy],
@@ -61,10 +78,11 @@ def compute_return(
 ) -> ReturnResult:
     """Compute several tax policies and combine them into a return total.
 
-    ``policies["income"]`` is required because it supplies AGI. AGI is
-    computed once and passed to every add-on tax rule. Other keys name add-on
-    taxes (``"niit"``, ``"MN"``); each key must also appear in the pack's
-    ``addon_taxes`` mapping.
+    The mapping must contain a federal income policy (``jurisdiction ==
+    "federal"`` and ``tax == "income"``) because it supplies AGI. The caller's
+    key for that policy is used as its label in ``parts`` and ``detail`` (the
+    convention is ``"Fed"``). Other keys name add-on taxes (``"niit"``,
+    ``"MN"``); each key must also appear in the pack's ``addon_taxes`` mapping.
 
     ``coverage`` controls what happens when a populated input is not fully
     modeled: ``"raise"`` (default) refuses to compute, ``"warn"`` computes but
@@ -90,9 +108,11 @@ def compute_return(
             stacklevel=2,
         )
 
-    if "income" not in policies:
+    income_key = _find_policy_key(policies, "federal", "income")
+    if income_key is None:
         raise ValueError(
-            "compute_return requires an 'income' policy (it supplies AGI)"
+            "compute_return requires a federal income policy "
+            "(jurisdiction='federal', tax='income'; it supplies AGI)"
         )
 
     issues = check_coverage(unit, policies, pack=pack)
@@ -109,7 +129,7 @@ def compute_return(
                 f"{issue.code}: {issue.detail}", stacklevel=2
             )
 
-    income_policy = policies["income"]
+    income_policy = policies[income_key]
     rules = get_ruleset(income_policy, pack=pack)
 
     # The Schedule D worksheet runs before AGI: the net capital amount, not the
@@ -127,7 +147,7 @@ def compute_return(
     total_credits = credits.total
     net_tax = compute_net_tax(pre_credit_tax.total, total_credits)
 
-    income_result = TaxResult(
+    income_result = FederalIncomeResult(
         agi=agi,
         taxable_income=taxable.amount,
         pre_credit_tax=pre_credit_tax.total,
@@ -153,11 +173,11 @@ def compute_return(
                 f"{issue.code}: {issue.detail}", stacklevel=2
             )
 
-    parts: Dict[str, float] = {"income": net_tax}
-    detail: Dict[str, object] = {"income": income_result}
+    parts: Dict[str, float] = {income_key: net_tax}
+    detail: Dict[str, object] = {income_key: income_result}
 
     for tax, policy in policies.items():
-        if tax == "income":
+        if policy.jurisdiction == "federal" and policy.tax == "income":
             continue
 
         try:
@@ -192,6 +212,7 @@ def compute_return(
         parts=parts,
         detail=detail,
         total_tax=combiner(parts),
+        tax_year=income_policy.year,
         pack_name=pack.name,
         authoritative=pack.authoritative,
         provenance=pack.provenance,
@@ -199,19 +220,19 @@ def compute_return(
     )
 
 
-def compute_tax(
+def compute_federal_income_tax(
     unit: TaxUnit,
     policy: Policy,
     *,
     pack: Optional[LawPack] = None,
     coverage: str = "raise",
-) -> TaxResult:
-    """Back-compatible single-tax entry point for an income policy."""
+) -> FederalIncomeResult:
+    """Single-tax entry point for a federal income policy."""
     if policy.tax != "income":
         raise ValueError(
-            f"compute_tax expects an 'income' policy, got '{policy.tax}'. "
-            "Use compute_return for multiple taxes."
+            f"compute_federal_income_tax expects an 'income' policy, "
+            f"got '{policy.tax}'. Use compute_return for multiple taxes."
         )
     return compute_return(
-        unit, {"income": policy}, pack=pack, coverage=coverage
-    ).detail["income"]
+        unit, {"Fed": policy}, pack=pack, coverage=coverage
+    ).detail["Fed"]

@@ -14,7 +14,7 @@ from ..models import (
 )
 from ..pack import LawPack, default_pack
 from ..params import NoEffectiveVersionError, select, validate
-from . import base_rules
+from . import federal_income
 
 
 @dataclass(frozen=True)
@@ -44,10 +44,10 @@ RULE_SETS: Dict[RuleKey, List[RuleSet]] = {
     ("federal", "income"): [
         RuleSet(
             effective=(date(2023, 1, 1), date(2025, 12, 31)),
-            compute_agi=base_rules.compute_agi,
-            compute_taxable_income=base_rules.compute_taxable_income,
-            compute_pre_credit_tax=base_rules.compute_pre_credit_tax,
-            compute_credits=base_rules.compute_credits,
+            compute_agi=federal_income.compute_agi,
+            compute_taxable_income=federal_income.compute_taxable_income,
+            compute_pre_credit_tax=federal_income.compute_pre_credit_tax,
+            compute_credits=federal_income.compute_credits,
         ),
     ],
 }

@@ -168,7 +168,7 @@ calc = TaxCalculator2024(taxpayer, itemized, amt_adj)
 
 ## Understanding the Results
 
-The `TaxResults` object contains all calculations:
+The `LegacyTaxResults` object contains all calculations:
 
 - `gross_income` - Total income
 - `agi` - Adjusted Gross Income

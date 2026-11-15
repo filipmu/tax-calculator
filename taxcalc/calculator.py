@@ -10,7 +10,7 @@ from .models import (
     TaxUnit,
     ItemizedDeductions,
     AMTAdjustments,
-    TaxResults,
+    LegacyTaxResults,
     TaxConfig
 )
 from . import constants as const
@@ -54,14 +54,14 @@ class TaxCalculator:
         self.amt_adj = amt_adjustments or AMTAdjustments()
         self.config = config or const.DEFAULT_TAX_CONFIG
 
-    def calculate_all_taxes(self) -> TaxResults:
+    def calculate_all_taxes(self) -> LegacyTaxResults:
         """
         Calculate all federal and California taxes.
 
         Returns:
-            TaxResults object containing all tax calculations
+            LegacyTaxResults object containing all tax calculations
         """
-        results = TaxResults()
+        results = LegacyTaxResults()
 
         # Step 1: Calculate Adjusted Gross Income (AGI)
         results.gross_income = self._calculate_gross_income()
@@ -506,7 +506,7 @@ class TaxCalculator:
         # SDI applies only to W-2 wages, not self-employment income
         return self.income.wages_w2 * self.config.ca_sdi_rate
 
-    def generate_summary_report(self, results: TaxResults) -> str:
+    def generate_summary_report(self, results: LegacyTaxResults) -> str:
         """
         Generate a human-readable summary report of tax calculations.
         """
