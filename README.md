@@ -138,7 +138,7 @@ mutated or remembered.
 | Section 199A / REIT | `Income.qualified_reit_income` is the 1099-DIV box 5 subset of ordinary dividends. The calculator applies the 20% deduction, limited to 20% of taxable income before the deduction less net capital gain (the Form 8995 overall limitation). |
 | Foreign tax credit | `TaxUnit.foreign_tax_credit` is the allowed Form 1116 credit from the completed return, applied as a nonrefundable credit. The Form 1116 limitation, foreign-source income, and carryover are not recomputed and are flagged. |
 | Net Investment Income Tax (NIIT) | Parameters since 2013; used with 2023–2024 income |
-| Minnesota income tax | Form M1 from federal AGI: MN standard deduction with the high-income limitation, dependent exemptions with phase-out, and the U.S. government interest subtraction. Example values for 2023–2024; a private pack can add later years. MN itemized deductions (M1SA), the Social Security subtraction, additions, AMT, and credits are not modeled and are flagged. |
+| Minnesota income tax | Form M1 from federal AGI: MN standard deduction with the high-income limitation, dependent exemptions with phase-out, and the U.S. government interest and U.S.-obligation dividend subtraction. Example values for 2023–2024; a private pack can add later years. MN itemized deductions (M1SA), the Social Security subtraction, additions, AMT, and credits are not modeled and are flagged. |
 | Add-on taxes | Pluggable through a law pack (`niit` and `MN` are wired in the example) |
 | Coverage checks | Populated inputs that are only partly modeled are listed on `ReturnResult.coverage` and emitted as warnings |
 | AMT | Legacy calculator only; future work in the new engine (flagged by a coverage warning) |
@@ -192,6 +192,23 @@ print(result.detail["MN"].mn_taxable_income)
 Minnesota is an add-on tax keyed by `"MN"` in the policy mapping. Its rule
 receives the federal AGI from the income result and reports an `MNIncomeResult` in
 `ReturnResult.detail["MN"]`.
+
+State-subtraction facts live on `Income` but are not federal adjustments. For
+example, a 1099-INT Treasury amount and the Treasury portion of ETF dividends
+reported on 1099-DIV:
+
+```python
+Income(
+    taxable_interest=5_000,
+    us_treasury_interest=2_000,    # Treasury portion of 1099-INT
+    ordinary_dividends=10_000,
+    qualified_dividends=4_000,
+    us_treasury_dividends=4_800,   # ETF dividends x issuer US-obligation %
+)
+```
+
+Federal tax includes the full interest and dividend amounts; Minnesota
+subtracts `2,000 + 4,800`.
 
 Credits and the Section 199A deduction are inputs on the unit and income:
 

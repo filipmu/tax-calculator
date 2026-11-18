@@ -1030,6 +1030,42 @@ def test_mn_subtracts_us_treasury_interest() -> None:
     assert round(result.tax, 2) == 5_757.40
 
 
+def test_mn_subtracts_us_treasury_dividends() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(
+            wages_w2=100_000,
+            ordinary_dividends=10_000,
+            us_treasury_dividends=4_000,
+        ),
+    )
+    result = compute_mn_income(
+        unit, build_policy("MN", "income", 2024), 110_000
+    )
+    assert result.treasury_subtraction == 4_000.0
+    assert result.mn_taxable_income == 91_425.0
+
+
+def test_mn_subtracts_both_treasury_sources() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(
+            wages_w2=100_000,
+            taxable_interest=10_000,
+            us_treasury_interest=2_000,
+            ordinary_dividends=10_000,
+            us_treasury_dividends=4_000,
+        ),
+    )
+    result = compute_mn_income(
+        unit, build_policy("MN", "income", 2024), 120_000
+    )
+    assert result.treasury_subtraction == 6_000.0
+    assert result.mn_taxable_income == 99_425.0
+
+
 def test_mn_limitation_uses_federal_agi_before_subtractions() -> None:
     unit = TaxUnit(
         filing_status=FilingStatus.SINGLE,
@@ -1157,6 +1193,38 @@ def test_us_treasury_interest_cannot_exceed_taxable_interest() -> None:
         assert "us_treasury_interest" in str(exc)
     else:
         raise AssertionError("expected treasury interest above taxable to raise")
+
+
+def test_us_treasury_dividends_cannot_exceed_ordinary_dividends() -> None:
+    try:
+        Income(ordinary_dividends=1_000, us_treasury_dividends=2_000)
+    except ValueError as exc:
+        assert "us_treasury_dividends" in str(exc)
+    else:
+        raise AssertionError(
+            "expected treasury dividends above ordinary dividends to raise"
+        )
+
+
+def test_us_treasury_dividends_do_not_change_federal_agi() -> None:
+    policy = build_policy("federal", "income", 2024)
+
+    def make_unit(us_treasury_dividends: float) -> TaxUnit:
+        return TaxUnit(
+            filing_status=FilingStatus.SINGLE,
+            primary=Person(age=40),
+            income=Income(
+                wages_w2=100_000,
+                ordinary_dividends=10_000,
+                us_treasury_dividends=us_treasury_dividends,
+            ),
+        )
+
+    base = compute_federal_income_tax(make_unit(0.0), policy)
+    marked = compute_federal_income_tax(make_unit(4_000.0), policy)
+
+    assert marked.agi == base.agi
+    assert marked.net_tax == base.net_tax
 
 
 def test_format_return_report_sections_and_totals() -> None:
@@ -1346,6 +1414,8 @@ def main() -> None:
         test_itemized_coverage_checks,
         test_mn_tax_from_federal_agi,
         test_mn_subtracts_us_treasury_interest,
+        test_mn_subtracts_us_treasury_dividends,
+        test_mn_subtracts_both_treasury_sources,
         test_mn_limitation_uses_federal_agi_before_subtractions,
         test_mn_standard_deduction_limitation,
         test_mn_dependent_exemption_phaseout,
@@ -1354,6 +1424,8 @@ def main() -> None:
         test_mn_coverage_checks,
         test_mn_2027_fails_loudly,
         test_us_treasury_interest_cannot_exceed_taxable_interest,
+        test_us_treasury_dividends_cannot_exceed_ordinary_dividends,
+        test_us_treasury_dividends_do_not_change_federal_agi,
         test_format_return_report_sections_and_totals,
         test_format_return_report_renders_nested_detail,
         test_format_return_report_includes_coverage,

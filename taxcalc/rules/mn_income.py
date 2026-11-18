@@ -3,8 +3,8 @@
 Minnesota starts from federal adjusted gross income, subtracts its own
 deduction and dependent exemptions, and applies the M1 brackets.  This module
 models the standard deduction, including the high-income limitation, the
-dependent exemption phase-out, and the subtraction for U.S. government interest
-(which Minnesota does not tax).
+dependent exemption phase-out, and the subtraction for U.S. government
+obligation income (which Minnesota does not tax).
 
 Not modeled, and reported by ``coverage.py``:
 
@@ -88,7 +88,10 @@ def compute_mn_income(
     unit: TaxUnit, policy: Policy, federal_agi: float
 ) -> MNIncomeResult:
     """Compute Minnesota taxable income and tax from federal AGI."""
-    treasury = unit.income.us_treasury_interest
+    treasury = (
+        unit.income.us_treasury_interest
+        + unit.income.us_treasury_dividends
+    )
     mn_agi = max(0.0, federal_agi - treasury)
 
     # The limitation worksheets use Form M1 line 1, which is federal AGI

@@ -38,10 +38,19 @@ class Income:
     # Form 1040, line 2b
     taxable_interest: float = 0.0   # e.g., taxable interest from Form 1099-INT
 
-    # Subset of taxable_interest paid by U.S. government obligations.  It is
-    # taxable federally but Minnesota does not tax it, so it is a subtraction
-    # on Form M1.
+    # Subset of taxable_interest paid by U.S. government obligations, as
+    # reported on Form 1099-INT.  Federal rules tax it in full; state rules
+    # may subtract it.
     us_treasury_interest: float = 0.0
+
+    # Subset of ordinary_dividends attributable to U.S. government obligations,
+    # such as the Treasury portion of a Treasury ETF distribution reported on
+    # Form 1099-DIV box 1a.  Derive it from the ETF's dividend amount times the
+    # issuer's published U.S.-government-obligation percentage for the tax year.
+    # The U.S.-obligation portion is not a qualified dividend.  Federal rules
+    # tax the full ordinary dividend; state rules may subtract this portion.
+    # No federal rule reads this field.
+    us_treasury_dividends: float = 0.0
 
     # Form 1040, line 3b
     qualified_dividends: float = 0.0   # Subset of ordinary_dividends
@@ -99,6 +108,11 @@ class Income:
             raise ValueError(
                 "us_treasury_interest cannot exceed taxable_interest: "
                 f"{self.us_treasury_interest} > {self.taxable_interest}"
+            )
+        if self.us_treasury_dividends > self.ordinary_dividends:
+            raise ValueError(
+                "us_treasury_dividends cannot exceed ordinary_dividends: "
+                f"{self.us_treasury_dividends} > {self.ordinary_dividends}"
             )
         if self.short_term_capital_loss_carryforward < 0:
             raise ValueError(
