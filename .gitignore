@@ -82,3 +82,6 @@ venv.bak/
 *.csv
 *.xlsx
 personal_tax_data.py
+
+# Local OpenCode configuration (machine-specific reference paths)
+opencode.jsonc
