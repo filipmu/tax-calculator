@@ -6,12 +6,13 @@ detail dataclass, or field therefore appears in the report without a report
 change.
 """
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from typing import Any, List
 
-from .models import ReturnResult
+from .models import BracketFill, NIITDetail, ReturnResult
 
 _INDENT = "  "
 
@@ -39,6 +40,8 @@ def _format_value(value: Any) -> str:
     if isinstance(value, int):
         return f"{value:,}"
     if isinstance(value, float):
+        if math.isinf(value):
+            return "unlimited" if value > 0 else "-unlimited"
         return f"{value:,.2f}"
     return str(value)
 
@@ -66,7 +69,14 @@ def _render(
         lines: List[str] = []
         for field in fields(value):
             field_value = getattr(value, field.name)
-            if not include_zero and _is_zero(field_value):
+            is_marginal = field.name.endswith("marginal_rate")
+            # Bracket and NIIT rows are only meaningful with every column
+            # present, even when a column is zero or an open-ended bracket is
+            # unlimited.  A 0% marginal rate is also meaningful.
+            always_show = isinstance(value, (BracketFill, NIITDetail)) or (
+                is_marginal and field_value is not None
+            )
+            if not include_zero and not always_show and _is_zero(field_value):
                 continue
 
             label = _label(field.name)
@@ -75,6 +85,16 @@ def _render(
                 if child_lines:
                     lines.append(f"{pad}{label}:")
                     lines.extend(child_lines)
+            elif (
+                (
+                    field.name == "rate"
+                    and isinstance(value, (BracketFill, NIITDetail))
+                )
+                or is_marginal
+            ) and isinstance(field_value, (int, float)):
+                lines.append(
+                    f"{pad}{label}: {field_value * 100:.2f}%"
+                )
             else:
                 lines.append(
                     f"{pad}{label}: {_format_value(field_value)}"

@@ -386,12 +386,34 @@ class CapitalGainDetail:
 
 
 @dataclass(frozen=True)
+class BracketFill:
+    """How one bracket of a cumulative rate table was used.
+
+    ``lower`` is inclusive and ``upper`` is the top of the bracket.  The top
+    bracket of an open-ended table has ``upper = inf`` and ``unfilled = inf``.
+    ``income`` is the amount from the tax base being computed that falls in
+    the bracket (for capital gains, only the preferential income), while
+    ``unfilled`` is the part of the bracket not occupied after the full
+    income stack has been placed.
+    """
+    rate: float = 0.0
+    lower: float = 0.0
+    upper: float = 0.0
+    income: float = 0.0
+    unfilled: float = 0.0
+
+
+@dataclass(frozen=True)
 class PreCreditTax:
     """Pre-credit income tax split into ordinary and preferential parts."""
     ordinary_taxable_income: float = 0.0
     preferential_taxable_income: float = 0.0
     ordinary_tax: float = 0.0
     preferential_tax: float = 0.0
+    ordinary_bracket_fills: Tuple[BracketFill, ...] = ()
+    capital_gain_bracket_fills: Tuple[BracketFill, ...] = ()
+    ordinary_marginal_rate: float | None = None
+    capital_gain_marginal_rate: float | None = None
 
     @property
     def total(self) -> float:
@@ -492,6 +514,27 @@ class AddonTaxResult:
 
 
 @dataclass(frozen=True)
+class NIITDetail:
+    """Net Investment Income Tax and the two limits that produced it.
+
+    NIIT applies to the lesser of net investment income and MAGI above the
+    filing-status threshold.  ``remaining_before_threshold`` is unused
+    threshold room, and ``remaining_net_investment_income`` is net investment
+    income not currently subject to NIIT (for example, because the threshold
+    or MAGI limit is binding).
+    """
+    rate: float = 0.0
+    threshold: float = 0.0
+    magi: float = 0.0
+    net_investment_income: float = 0.0
+    magi_over_threshold: float = 0.0
+    amount_taxed: float = 0.0
+    tax: float = 0.0
+    remaining_before_threshold: float = 0.0
+    remaining_net_investment_income: float = 0.0
+
+
+@dataclass(frozen=True)
 class MNIncomeResult:
     """Minnesota income tax and the figures that produced it.
 
@@ -506,6 +549,8 @@ class MNIncomeResult:
     dependent_exemption_phaseout: float = 0.0
     mn_taxable_income: float = 0.0
     tax: float = 0.0
+    bracket_fills: Tuple[BracketFill, ...] = ()
+    marginal_rate: float | None = None
 
     @property
     def standard_deduction(self) -> float:
@@ -552,6 +597,10 @@ class FederalIncomeResult:
     deductions: DeductionDetail | None = None
     credits: CreditDetail | None = None
     section_199a_deduction: float = 0.0
+    ordinary_bracket_fills: Tuple[BracketFill, ...] = ()
+    capital_gain_bracket_fills: Tuple[BracketFill, ...] = ()
+    ordinary_marginal_rate: float | None = None
+    capital_gain_marginal_rate: float | None = None
 
 @dataclass
 class ReturnResult:

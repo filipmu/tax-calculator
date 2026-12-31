@@ -75,6 +75,22 @@ print(format_return_report(result))
 print(format_return_report(result, include_zero=True))  # full audit
 ```
 
+Bracket detail travels with the results, not just the report:
+
+- `FederalIncomeResult.ordinary_bracket_fills` and
+  `capital_gain_bracket_fills`
+- `MNIncomeResult.bracket_fills`
+- `ReturnResult.detail["niit"]`, a `NIITDetail`
+
+Each `BracketFill` carries the rate, lower and upper bounds, the income taxed
+in the bracket, and the unfilled space. Capital-gain fills count only
+preferential income in each band and stack it above ordinary taxable income;
+open-ended top brackets report unlimited unfilled space. The bracket-based
+results also report the marginal rate on the next dollar: ordinary federal,
+capital gains, and Minnesota. `NIITDetail` reports the rate, threshold, MAGI,
+net investment income, amount taxed, and the unused threshold and
+net-investment-income amounts.
+
 ### Law packs: private law, public engine
 
 A `LawPack` bundles everything year-specific:

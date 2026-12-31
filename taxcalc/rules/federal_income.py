@@ -9,7 +9,7 @@ from ..models import (
     TaxUnit,
 )
 from ..params import param
-from .brackets import bracket_tax
+from .brackets import bracket_tax_and_fills, marginal_rate
 from .federal_deductions import compute_deductions, compute_section_199a_deduction
 
 
@@ -73,18 +73,30 @@ def compute_pre_credit_tax(
     )
     ordinary_taxable = taxable_income - preferential_taxable
 
-    ordinary_tax = bracket_tax(ordinary_taxable, brackets)
+    ordinary_tax, ordinary_fills = bracket_tax_and_fills(
+        ordinary_taxable, brackets
+    )
     # Stacking the preferential income above ordinary income is the same as
     # taking the difference of the bracket tax at the two heights.
-    preferential_tax = bracket_tax(
+    preferential_tax, capital_gain_fills = bracket_tax_and_fills(
+        preferential_taxable,
+        capital_gain_brackets,
+        starting_at=ordinary_taxable,
+    )
+    ordinary_marginal = marginal_rate(ordinary_taxable, brackets)
+    capital_gain_marginal = marginal_rate(
         ordinary_taxable + preferential_taxable, capital_gain_brackets
-    ) - bracket_tax(ordinary_taxable, capital_gain_brackets)
+    )
 
     return PreCreditTax(
         ordinary_taxable_income=ordinary_taxable,
         preferential_taxable_income=preferential_taxable,
         ordinary_tax=ordinary_tax,
         preferential_tax=preferential_tax,
+        ordinary_bracket_fills=ordinary_fills,
+        capital_gain_bracket_fills=capital_gain_fills,
+        ordinary_marginal_rate=ordinary_marginal,
+        capital_gain_marginal_rate=capital_gain_marginal,
     )
 
 

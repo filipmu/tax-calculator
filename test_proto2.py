@@ -13,6 +13,7 @@ from taxcalc import (
     AddonTaxResult,
     AmbiguousVersionError,
     AvailabilityError,
+    BracketFill,
     CoverageIssue,
     EXAMPLE_PACK,
     FilingStatus,
@@ -21,9 +22,11 @@ from taxcalc import (
     LawPack,
     MNIncomeResult,
     MissingParameterError,
+    NIITDetail,
     NoEffectiveVersionError,
     Person,
     Policy,
+    PreCreditTax,
     TaxUnit,
     UnsupportedInputError,
     build_policy,
@@ -194,6 +197,45 @@ def test_niit() -> None:
     # Rental income is now inside other_sched_1, so it is not part of NII.
     assert result.parts["niit"] == 6080.0  # 160000 * 3.8%
     assert result.total_tax == result.parts["Fed"] + result.parts["niit"]
+    detail = result.detail["niit"]
+    assert isinstance(detail, NIITDetail)
+    assert detail.rate == 0.038
+    assert detail.threshold == 250_000.0
+    assert detail.net_investment_income == 160_000.0
+    assert detail.magi_over_threshold == 330_000.0
+    assert detail.amount_taxed == 160_000.0
+    assert detail.tax == 6080.0
+    assert detail.remaining_before_threshold == 0.0
+    assert detail.remaining_net_investment_income == 0.0
+
+
+def test_niit_detail_reports_both_limits() -> None:
+    policies = {
+        "Fed": build_policy("federal", "income", 2024),
+        "niit": build_policy("federal", "niit", 2024),
+    }
+
+    below = compute_return(
+        single_unit(wages_w2=100_000, taxable_interest=10_000),
+        policies,
+    )
+    below_detail = below.detail["niit"]
+    assert below.parts["niit"] == 0.0
+    assert below_detail.magi_over_threshold == 0.0
+    assert below_detail.amount_taxed == 0.0
+    assert below_detail.remaining_before_threshold == 90_000.0
+    assert below_detail.remaining_net_investment_income == 10_000.0
+
+    magi_limited = compute_return(
+        single_unit(wages_w2=190_000, taxable_interest=50_000),
+        policies,
+    )
+    limited_detail = magi_limited.detail["niit"]
+    assert magi_limited.parts["niit"] == 1520.0  # 40,000 x 3.8%
+    assert limited_detail.magi_over_threshold == 40_000.0
+    assert limited_detail.amount_taxed == 40_000.0
+    assert limited_detail.remaining_before_threshold == 0.0
+    assert limited_detail.remaining_net_investment_income == 10_000.0
 
 
 def test_income_1040_lines() -> None:
@@ -1227,6 +1269,212 @@ def test_us_treasury_dividends_do_not_change_federal_agi() -> None:
     assert marked.net_tax == base.net_tax
 
 
+def test_bracket_fill_helper() -> None:
+    from taxcalc.rules.brackets import bracket_tax_and_fills
+
+    tax, fills = bracket_tax_and_fills(
+        30_000,
+        [(0.10, 10_000), (0.20, 20_000), (0.30, float("inf"))],
+    )
+    assert tax == 6_000.0
+    assert fills == (
+        BracketFill(0.10, 0, 10_000, 10_000.0, 0.0),
+        BracketFill(0.20, 10_000, 20_000, 10_000.0, 0.0),
+        BracketFill(0.30, 20_000, float("inf"), 10_000.0, float("inf")),
+    )
+
+    # Preferential income starts stacking above ordinary income.
+    tax, fills = bracket_tax_and_fills(
+        15_000,
+        [(0.0, 20_000), (0.15, float("inf"))],
+        starting_at=15_000,
+    )
+    assert tax == 1_500.0
+    assert fills[0].income == 5_000.0
+    assert fills[0].unfilled == 0.0
+    assert fills[1].income == 10_000.0
+    assert fills[1].unfilled == float("inf")
+
+    # Excess above a finite top limit gets an open-ended overflow row.
+    tax, fills = bracket_tax_and_fills(
+        300, [(0.10, 100), (0.20, 200)]
+    )
+    assert tax == 50.0
+    assert len(fills) == 3
+    assert fills[-1] == BracketFill(
+        0.20, 200, float("inf"), 100.0, float("inf")
+    )
+
+
+def test_marginal_rate_helper() -> None:
+    from taxcalc.rules.brackets import marginal_rate
+
+    brackets = [(0.10, 100), (0.20, 200), (0.30, float("inf"))]
+    assert marginal_rate(0, brackets) == 0.10
+    assert marginal_rate(99, brackets) == 0.10
+    # At an exact boundary the next dollar falls in the next bracket.
+    assert marginal_rate(100, brackets) == 0.20
+    assert marginal_rate(200, brackets) == 0.30
+    assert marginal_rate(1_000_000, brackets) == 0.30
+
+    finite_top = [(0.10, 100), (0.20, 200)]
+    assert marginal_rate(200, finite_top) == 0.20
+    assert marginal_rate(300, finite_top) == 0.20
+
+
+def test_federal_income_bracket_fills() -> None:
+    result = compute_federal_income_tax(
+        single_unit(wages_w2=60_000, long_term_capital_gain_loss=10_000),
+        build_policy("federal", "income", 2024),
+    )
+
+    ordinary = result.ordinary_bracket_fills
+    assert len(ordinary) == 7
+    assert ordinary[0] == BracketFill(0.10, 0, 11_600, 11_600.0, 0.0)
+    assert ordinary[1] == BracketFill(
+        0.12, 11_600, 47_150, 33_800.0, 1_750.0
+    )
+    assert ordinary[2] == BracketFill(
+        0.22, 47_150, 100_525, 0.0, 53_375.0
+    )
+    assert ordinary[-1].upper == float("inf")
+    assert ordinary[-1].unfilled == float("inf")
+
+    capital = result.capital_gain_bracket_fills
+    assert len(capital) == 3
+    # 45,400 ordinary + 10,000 preferential = 55,400 total taxable income.
+    assert capital[0] == BracketFill(0.0, 0, 47_025, 1_625.0, 0.0)
+    assert capital[1] == BracketFill(
+        0.15, 47_025, 518_900, 8_375.0, 463_500.0
+    )
+    assert capital[2] == BracketFill(
+        0.20, 518_900, float("inf"), 0.0, float("inf")
+    )
+    assert sum(item.income for item in capital) == (
+        result.preferential_taxable_income
+    )
+    assert result.ordinary_marginal_rate == 0.12
+    assert result.capital_gain_marginal_rate == 0.15
+
+
+def test_marginal_rates_at_boundaries() -> None:
+    policy = build_policy("federal", "income", 2024)
+
+    zero = compute_federal_income_tax(single_unit(), policy)
+    assert zero.ordinary_marginal_rate == 0.10
+    assert zero.capital_gain_marginal_rate == 0.0
+
+    # Standard deduction 14,600 + ordinary taxable 11,600 = 26,200 wages,
+    # exactly the top of the 10% bracket.
+    ordinary_boundary = compute_federal_income_tax(
+        single_unit(wages_w2=26_200), policy
+    )
+    assert ordinary_boundary.ordinary_taxable_income == 11_600.0
+    assert ordinary_boundary.ordinary_marginal_rate == 0.12
+
+    # Total taxable income exactly at the top of the 0% capital-gains band:
+    # the next dollar of preferential income is stacked in the 15% band.
+    gains_boundary = compute_federal_income_tax(
+        single_unit(wages_w2=61_625), policy
+    )
+    assert gains_boundary.taxable_income == 47_025.0
+    assert gains_boundary.capital_gain_marginal_rate == 0.15
+
+
+def test_mn_income_bracket_fills() -> None:
+    unit = TaxUnit(
+        filing_status=FilingStatus.SINGLE,
+        primary=Person(age=40),
+        income=Income(wages_w2=100_000),
+    )
+    result = compute_mn_income(
+        unit, build_policy("MN", "income", 2024), 100_000
+    )
+    assert result.bracket_fills == (
+        BracketFill(0.0535, 0, 31_690, 31_690.0, 0.0),
+        BracketFill(0.0680, 31_690, 104_090, 53_735.0, 18_665.0),
+        BracketFill(0.0785, 104_090, 193_240, 0.0, 89_150.0),
+        BracketFill(0.0985, 193_240, float("inf"), 0.0, float("inf")),
+    )
+    assert result.marginal_rate == 0.068
+
+    # Exactly at the top of the first MN bracket: next dollar moves to 6.8%.
+    boundary = compute_mn_income(
+        unit, build_policy("MN", "income", 2024), 31_690 + 14_575
+    )
+    assert boundary.mn_taxable_income == 31_690.0
+    assert boundary.marginal_rate == 0.068
+
+
+def test_ruleset_without_fills_stays_compatible() -> None:
+    from taxcalc.rules import federal_income
+    from taxcalc.rules.rulesets import RuleSet
+
+    base = get_ruleset(build_policy("federal", "income", 2024))
+
+    def old_style_pre_credit(unit, policy, taxable_income, capital):
+        result = federal_income.compute_pre_credit_tax(
+            unit, policy, taxable_income, capital
+        )
+        return PreCreditTax(
+            ordinary_taxable_income=result.ordinary_taxable_income,
+            preferential_taxable_income=result.preferential_taxable_income,
+            ordinary_tax=result.ordinary_tax,
+            preferential_tax=result.preferential_tax,
+        )
+
+    ruleset = RuleSet(
+        effective=base.effective,
+        compute_agi=base.compute_agi,
+        compute_taxable_income=base.compute_taxable_income,
+        compute_pre_credit_tax=old_style_pre_credit,
+        compute_credits=base.compute_credits,
+    )
+    pack = LawPack(
+        name="old-ruleset",
+        authoritative=True,
+        provenance="compatibility test pack",
+        catalog=EXAMPLE_PACK.catalog,
+        rule_sets={("federal", "income"): [ruleset]},
+        addon_taxes={},
+        combiners=EXAMPLE_PACK.combiners,
+    )
+    result = compute_return(
+        single_unit(wages_w2=100_000),
+        {"Fed": build_policy("federal", "income", 2024, pack=pack)},
+        pack=pack,
+    )
+    assert result.detail["Fed"].ordinary_bracket_fills == ()
+    assert result.detail["Fed"].capital_gain_bracket_fills == ()
+    assert result.detail["Fed"].ordinary_marginal_rate is None
+    assert result.detail["Fed"].capital_gain_marginal_rate is None
+
+
+def test_bracket_fills_in_report() -> None:
+    unit = single_unit(wages_w2=60_000, long_term_capital_gain_loss=10_000)
+    result = compute_return(
+        unit,
+        {
+            "Fed": build_policy("federal", "income", 2024),
+            "niit": build_policy("federal", "niit", 2024),
+            "MN": build_policy("MN", "income", 2024),
+        },
+    )
+    report = format_return_report(result)
+    assert "Ordinary bracket fills:" in report
+    assert "Capital gain bracket fills:" in report
+    assert "Bracket fills:" in report
+    assert "Rate: 0.00%" in report
+    assert "Rate: 3.80%" in report
+    assert "Upper: unlimited" in report
+    assert "Unfilled: unlimited" in report
+    assert "Remaining before threshold:" in report
+    assert "Remaining net investment income:" in report
+    assert "Ordinary marginal rate: 12.00%" in report
+    assert "Capital gain marginal rate: 15.00%" in report
+    assert "Marginal rate: 6.80%" in report
+
+
 def test_format_return_report_sections_and_totals() -> None:
     unit = TaxUnit(
         filing_status=FilingStatus.SINGLE,
@@ -1375,6 +1623,7 @@ def main() -> None:
         test_income_2023_regression,
         test_income_2024,
         test_niit,
+        test_niit_detail_reports_both_limits,
         test_income_1040_lines,
         test_capital_gain_netting_and_preferential_rates,
         test_preferential_income_at_zero_rate,
@@ -1426,6 +1675,13 @@ def main() -> None:
         test_us_treasury_interest_cannot_exceed_taxable_interest,
         test_us_treasury_dividends_cannot_exceed_ordinary_dividends,
         test_us_treasury_dividends_do_not_change_federal_agi,
+        test_bracket_fill_helper,
+        test_marginal_rate_helper,
+        test_federal_income_bracket_fills,
+        test_marginal_rates_at_boundaries,
+        test_mn_income_bracket_fills,
+        test_ruleset_without_fills_stays_compatible,
+        test_bracket_fills_in_report,
         test_format_return_report_sections_and_totals,
         test_format_return_report_renders_nested_detail,
         test_format_return_report_includes_coverage,

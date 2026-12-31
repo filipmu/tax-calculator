@@ -161,6 +161,18 @@ def compute_return(
         deductions=taxable.deductions,
         credits=credits,
         section_199a_deduction=taxable.section_199a_deduction,
+        ordinary_bracket_fills=getattr(
+            pre_credit_tax, "ordinary_bracket_fills", ()
+        ),
+        capital_gain_bracket_fills=getattr(
+            pre_credit_tax, "capital_gain_bracket_fills", ()
+        ),
+        ordinary_marginal_rate=getattr(
+            pre_credit_tax, "ordinary_marginal_rate", None
+        ),
+        capital_gain_marginal_rate=getattr(
+            pre_credit_tax, "capital_gain_marginal_rate", None
+        ),
     )
 
     if coverage != "off":

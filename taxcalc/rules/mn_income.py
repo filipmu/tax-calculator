@@ -19,7 +19,7 @@ from typing import Tuple
 
 from ..models import AddonTaxResult, FederalIncomeResult, MNIncomeResult, Policy, TaxUnit
 from ..params import param
-from .brackets import bracket_tax
+from .brackets import bracket_tax_and_fills, marginal_rate
 
 
 def _standard_deduction(
@@ -110,6 +110,8 @@ def compute_mn_income(
         - (exemptions - exemption_phaseout),
     )
     brackets = param(policy, "brackets", unit.filing_status.value)
+    tax, fills = bracket_tax_and_fills(mn_taxable_income, brackets)
+    next_dollar_rate = marginal_rate(mn_taxable_income, brackets)
 
     return MNIncomeResult(
         federal_agi=federal_agi,
@@ -119,7 +121,9 @@ def compute_mn_income(
         dependent_exemptions_before_phaseout=exemptions,
         dependent_exemption_phaseout=exemption_phaseout,
         mn_taxable_income=mn_taxable_income,
-        tax=bracket_tax(mn_taxable_income, brackets),
+        tax=tax,
+        bracket_fills=fills,
+        marginal_rate=next_dollar_rate,
     )
 
 
