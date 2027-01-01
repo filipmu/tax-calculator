@@ -6,6 +6,9 @@ Run this script to verify the package is installed correctly:
     python test_installation.py
 """
 
+import warnings
+
+
 def test_installation():
     """Test that the package is installed and working."""
 
@@ -16,11 +19,11 @@ def test_installation():
         print("✓ Test 1: Importing package...", end=" ")
         from taxcalc import (
             FilingStatus,
+            Income,
             Person,
             TaxUnit,
-            Income,
-            ItemizedDeductions,
-            TaxCalculator2024
+            build_policy,
+            compute_federal_income_tax,
         )
         print("PASSED")
 
@@ -29,53 +32,44 @@ def test_installation():
         taxpayer = TaxUnit(
             filing_status=FilingStatus.SINGLE,
             primary=Person(age=30),
-            income=Income(wages_w2=100000)
+            income=Income(wages_w2=100000),
         )
-        itemized = ItemizedDeductions()
         print("PASSED")
 
         # Test 3: Run calculation
         print("✓ Test 3: Running tax calculation...", end=" ")
-        calc = TaxCalculator2024(taxpayer, itemized)
-        results = calc.calculate_all_taxes()
+        policy = build_policy("federal", "income", 2024)
+        with warnings.catch_warnings():
+            # The example pack is deliberately non-authoritative.
+            warnings.simplefilter("ignore")
+            result = compute_federal_income_tax(taxpayer, policy)
         print("PASSED")
 
         # Test 4: Verify results
         print("✓ Test 4: Verifying results...", end=" ")
-        assert results.gross_income == 100000, "Gross income mismatch"
-        assert results.total_tax_liability > 0, "Tax liability should be positive"
-        assert results.effective_total_rate > 0, "Effective rate should be positive"
+        assert result.agi == 100000, "AGI mismatch"
+        assert result.taxable_income > 0, "Taxable income should be positive"
+        assert result.net_tax > 0, "Tax liability should be positive"
         print("PASSED")
 
-        # Test 5: Generate report
-        print("✓ Test 5: Generating report...", end=" ")
-        report = calc.generate_summary_report(results)
-        assert len(report) > 0, "Report should not be empty"
-        assert "TAX CALCULATION SUMMARY" in report, "Report should contain header"
-        print("PASSED")
-
-        print("\n" + "="*60)
+        print("\n" + "=" * 60)
         print("ALL TESTS PASSED!")
-        print("="*60)
+        print("=" * 60)
         print("\nPackage is correctly installed and working.")
         print("\nQuick calculation results:")
-        print(f"  Income:         ${results.gross_income:>12,.2f}")
-        print(f"  Federal Tax:    ${results.total_federal_tax:>12,.2f}")
-        print(f"  California Tax: ${results.total_california_tax:>12,.2f}")
-        print(f"  Total Tax:      ${results.total_tax_liability:>12,.2f}")
-        print(f"  Effective Rate: {results.effective_total_rate*100:>12.2f}%")
+        print(f"  Income:         ${result.agi:>12,.2f}")
+        print(f"  Taxable income: ${result.taxable_income:>12,.2f}")
+        print(f"  Federal tax:    ${result.net_tax:>12,.2f}")
         print("\nNext steps:")
-        print("  1. Open examples/tax_analysis_example.ipynb in Jupyter Lab")
-        print("  2. Run: python examples/simple_example.py")
-        print("  3. Check QUICKSTART.md for usage guide")
+        print("  1. Open examples/Test policy data changes.ipynb in Jupyter Lab")
+        print("  2. Run: python examples/private_law_demo.py")
+        print("  3. See README.md for the full API guide")
 
         return True
 
     except ImportError as e:
         print(f"FAILED\n\nError: {e}")
         print("\nPackage not found. Try installing it:")
-        print("  cd /home/azhar/tax-calculator")
-        print("  source venv/bin/activate")
         print("  pip install -e .")
         return False
 

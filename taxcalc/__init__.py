@@ -3,15 +3,14 @@ Tax Calculator Package
 
 A tax calculation package for analyzing tax scenarios.  The versioned engine
 supports federal income tax, capital gains and preferential rates, itemized
-deductions, NIIT, and Minnesota income tax.  The legacy calculator (kept for
-compatibility) also covers AMT and California.
+deductions, NIIT, and Minnesota income tax.
 
 The package ships only an *illustrative* law pack (``EXAMPLE_PACK``). It is not
 authoritative and is not tax advice. Pass your own ``LawPack`` (see
 ``taxcalc.load_pack``) to compute with real parameters and rules.
 
 Author: Tax Calculator
-Last Updated: November 2026
+Last Updated: January 2027
 """
 
 from .models import (
@@ -20,7 +19,6 @@ from .models import (
     TaxUnit,
     Income,
     ItemizedDeductions,
-    AMTAdjustments,
     CapitalGainDetail,
     BracketFill,
     PreCreditTax,
@@ -32,11 +30,9 @@ from .models import (
     MNIncomeResult,
     CoverageIssue,
     FederalIncomeResult,
-    LegacyTaxResults,
     ReturnResult,
     Policy,
     Parameter,
-    TaxConfig
 )
 
 from .params import (
@@ -58,8 +54,6 @@ from .rules.federal_capital_gains import compute_capital_gains
 from .rules.federal_deductions import compute_deductions
 from .rules.mn_income import compute_mn_income, compute_mn_tax
 
-from .calculator import TaxCalculator, TaxCalculator2024
-
 from .pipeline import compute_federal_income_tax, compute_return
 
 from .coverage import UnsupportedInputError, check_coverage
@@ -68,13 +62,7 @@ from .report import format_return_report
 from .pack import LawPack, load_pack
 from .example_pack import EXAMPLE_PACK
 
-from .constants import (
-    get_tax_config_2024,
-    get_tax_config_2025,
-    DEFAULT_TAX_CONFIG
-)
-
-__version__ = "1.1.0"
+__version__ = "2.0.0"
 __all__ = [
     # Models
     "FilingStatus",
@@ -82,7 +70,6 @@ __all__ = [
     "TaxUnit",
     "Income",
     "ItemizedDeductions",
-    "AMTAdjustments",
     "CapitalGainDetail",
     "BracketFill",
     "PreCreditTax",
@@ -93,12 +80,10 @@ __all__ = [
     "NIITDetail",
     "MNIncomeResult",
     "CoverageIssue",
-    "LegacyTaxResults",
     "FederalIncomeResult",
     "ReturnResult",
     "Policy",
     "Parameter",
-    "TaxConfig",
     # Parameters
     "PARAMETERS",
     "build_policy",
@@ -127,10 +112,4 @@ __all__ = [
     "check_coverage",
     "UnsupportedInputError",
     "format_return_report",
-    "TaxCalculator",
-    "TaxCalculator2024",
-    # Config helpers
-    "get_tax_config_2024",
-    "get_tax_config_2025",
-    "DEFAULT_TAX_CONFIG"
 ]

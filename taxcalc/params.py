@@ -132,11 +132,12 @@ def validate(versions: Sequence[Any], *, label: str) -> None:
 # "default" with a one-element list.
 #
 # 2023 income values are the simplified set used by the prototype notebook.
-# 2024 income values come from constants.py. Every value is reviewed for
-# accuracy after prototyping.
+# 2024 income values are official inflation-adjusted amounts. Every value is
+# reviewed for accuracy after prototyping.
 #
-# AMT parameters are intentionally omitted from this catalog; their constants
-# remain in constants.py for the legacy TaxCalculator.
+# The public catalog covers tax years 2023-2024 for both federal and Minnesota
+# income tax. Later years belong in a private law pack. AMT and additional
+# Medicare tax are not modeled.
 
 PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
     ("federal", "income", "standard_deduction"): [
@@ -367,9 +368,10 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
     # Minnesota starts from federal AGI, then subtracts its own standard
     # deduction, dependent exemptions, and items such as U.S. government
     # interest.  Amounts are from the M1 instructions and the Department of
-    # Revenue's annual bracket release.  The 2027 amounts were not published
-    # when this catalog was written, so a 2027 policy fails loudly instead of
-    # reusing 2026.
+    # Revenue's annual bracket release.  Like the federal catalog, the public
+    # illustrative catalog covers 2023-2024 only; later years belong in a
+    # private pack.  A missing year fails loudly instead of reusing an earlier
+    # year.
     ("MN", "income", "brackets"): [
         yearly(2023, {
             "single": [
@@ -435,70 +437,6 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
                 (0.0985, float("inf")),
             ],
         }),
-        yearly(2025, {
-            "single": [
-                (0.0535, 32570),
-                (0.0680, 106990),
-                (0.0785, 198630),
-                (0.0985, float("inf")),
-            ],
-            "married_joint": [
-                (0.0535, 47620),
-                (0.0680, 189180),
-                (0.0785, 330410),
-                (0.0985, float("inf")),
-            ],
-            "married_separate": [
-                (0.0535, 23810),
-                (0.0680, 94590),
-                (0.0785, 165205),
-                (0.0985, float("inf")),
-            ],
-            "head_of_household": [
-                (0.0535, 40100),
-                (0.0680, 161130),
-                (0.0785, 264050),
-                (0.0985, float("inf")),
-            ],
-            "qualifying_widow": [
-                (0.0535, 47620),
-                (0.0680, 189180),
-                (0.0785, 330410),
-                (0.0985, float("inf")),
-            ],
-        }),
-        yearly(2026, {
-            "single": [
-                (0.0535, 33310),
-                (0.0680, 109430),
-                (0.0785, 203150),
-                (0.0985, float("inf")),
-            ],
-            "married_joint": [
-                (0.0535, 48700),
-                (0.0680, 193480),
-                (0.0785, 337930),
-                (0.0985, float("inf")),
-            ],
-            "married_separate": [
-                (0.0535, 24350),
-                (0.0680, 96740),
-                (0.0785, 168965),
-                (0.0985, float("inf")),
-            ],
-            "head_of_household": [
-                (0.0535, 41010),
-                (0.0680, 164800),
-                (0.0785, 270060),
-                (0.0985, float("inf")),
-            ],
-            "qualifying_widow": [
-                (0.0535, 48700),
-                (0.0680, 193480),
-                (0.0785, 337930),
-                (0.0985, float("inf")),
-            ],
-        }),
     ],
     ("MN", "income", "standard_deduction"): [
         yearly(2023, {
@@ -514,20 +452,6 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
             "married_separate": [14575],
             "head_of_household": [21900],
             "qualifying_widow": [29150],
-        }),
-        yearly(2025, {
-            "single": [14950],
-            "married_joint": [29900],
-            "married_separate": [14950],
-            "head_of_household": [22500],
-            "qualifying_widow": [29900],
-        }),
-        yearly(2026, {
-            "single": [15300],
-            "married_joint": [30600],
-            "married_separate": [15300],
-            "head_of_household": [23000],
-            "qualifying_widow": [30600],
         }),
     ],
     # Standard deduction limitation: 3% of AGI above the first threshold plus
@@ -547,20 +471,6 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
             "head_of_household": [232500],
             "qualifying_widow": [232500],
         }),
-        yearly(2025, {
-            "single": [238950],
-            "married_joint": [238950],
-            "married_separate": [119475],
-            "head_of_household": [238950],
-            "qualifying_widow": [238950],
-        }),
-        yearly(2026, {
-            "single": [244400],
-            "married_joint": [244400],
-            "married_separate": [122200],
-            "head_of_household": [244400],
-            "qualifying_widow": [244400],
-        }),
     ],
     ("MN", "income", "standard_deduction_phaseout_second"): [
         yearly(2023, {
@@ -576,20 +486,6 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
             "married_separate": [160675],
             "head_of_household": [321350],
             "qualifying_widow": [321350],
-        }),
-        yearly(2025, {
-            "single": [330300],
-            "married_joint": [330300],
-            "married_separate": [165150],
-            "head_of_household": [330300],
-            "qualifying_widow": [330300],
-        }),
-        yearly(2026, {
-            "single": [337800],
-            "married_joint": [337800],
-            "married_separate": [168900],
-            "head_of_household": [337800],
-            "qualifying_widow": [337800],
         }),
     ],
     ("MN", "income", "standard_deduction_phaseout_rate"): [
@@ -616,20 +512,6 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
             "head_of_household": [5050],
             "qualifying_widow": [5050],
         }),
-        yearly(2025, {
-            "single": [5200],
-            "married_joint": [5200],
-            "married_separate": [5200],
-            "head_of_household": [5200],
-            "qualifying_widow": [5200],
-        }),
-        yearly(2026, {
-            "single": [5300],
-            "married_joint": [5300],
-            "married_separate": [5300],
-            "head_of_household": [5300],
-            "qualifying_widow": [5300],
-        }),
     ],
     ("MN", "income", "dependent_exemption_phaseout_start"): [
         yearly(2023, {
@@ -645,20 +527,6 @@ PARAMETERS: Dict[Tuple[str, str, str], List[Parameter]] = {
             "married_separate": [174425],
             "head_of_household": [290700],
             "qualifying_widow": [348850],
-        }),
-        yearly(2025, {
-            "single": [239050],
-            "married_joint": [358550],
-            "married_separate": [179275],
-            "head_of_household": [298800],
-            "qualifying_widow": [358550],
-        }),
-        yearly(2026, {
-            "single": [244500],
-            "married_joint": [366700],
-            "married_separate": [183350],
-            "head_of_household": [305600],
-            "qualifying_widow": [366700],
         }),
     ],
     ("MN", "income", "dependent_exemption_phaseout_step"): [

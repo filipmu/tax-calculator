@@ -9,9 +9,9 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setup(
     name="taxcalc",
-    version="1.0.0",
+    version="2.0.0",
     author="Tax Calculator",
-    description="Comprehensive Federal and California Tax Calculator for Tax Year 2024/2025",
+    description="Versioned Federal, Minnesota, and NIIT Tax Calculator",
     long_description=long_description,
     long_description_content_type="text/markdown",
     packages=find_packages(),

@@ -11,8 +11,9 @@
 
 This repository is a fork of
 [blackace007-cmd/tax-calculator](https://github.com/blackace007-cmd/tax-calculator),
-originally published by Azhar as *Tax Calculator Package v1.1.0*. The legacy
-calculator, its constants, and the original examples come from that project.
+originally published by Azhar as *Tax Calculator Package v1.1.0*. The original
+calculator, its constants, and the original examples came from that project;
+the legacy engine has since been removed from this fork.
 
 The versioned parameter/rule engine, the per-tax pipeline, and the law-pack
 boundary described below are additions in this fork. The new work lives on the
@@ -157,8 +158,9 @@ mutated or remembered.
 | Minnesota income tax | Form M1 from federal AGI: MN standard deduction with the high-income limitation, dependent exemptions with phase-out, and the U.S. government interest and U.S.-obligation dividend subtraction. Example values for 2023–2024; a private pack can add later years. MN itemized deductions (M1SA), the Social Security subtraction, additions, AMT, and credits are not modeled and are flagged. |
 | Add-on taxes | Pluggable through a law pack (`niit` and `MN` are wired in the example) |
 | Coverage checks | Populated inputs that are only partly modeled are listed on `ReturnResult.coverage` and emitted as warnings |
-| AMT | Legacy calculator only; future work in the new engine (flagged by a coverage warning) |
-| California state tax | Legacy calculator only |
+| AMT | Not modeled; future work for federal and Minnesota AMT (flagged by a coverage warning) |
+| Additional Medicare tax | Not modeled; future work |
+| California state tax | Not supported |
 | Missing year / parameter | Raises `NoEffectiveVersionError` or `MissingParameterError` |
 | Inputs | Flat dataclasses with defaults (`TaxUnit`, `Income`, `Person`) |
 
@@ -272,30 +274,22 @@ taxcalc/
   report.py          # generic text report for ReturnResult
   pack.py            # LawPack and load_pack
   example_pack.py    # EXAMPLE_PACK (illustrative, non-authoritative)
-  calculator.py      # legacy calculator (upstream)
-  constants.py       # legacy constants and TaxConfig data
 examples/
   Test policy data changes.ipynb
   private_law/        # template for a private pack (params, rules, PACK)
   private_law_demo.py # runnable demo of the private pack
-  examples-old/       # upstream legacy notebooks and scripts
 ADDING_A_TAX_YEAR.md
+CUSTOM_CONFIG_GUIDE.md
+QUICKSTART.md
 test_proto2.py
 test_installation.py
 ```
 
-## Legacy calculator
-
-`TaxCalculator`, `TaxCalculator2024`, and `TaxConfig` are kept for
-compatibility with the upstream project. They use `constants.py` directly and
-do **not** use the new parameter catalog or law packs. The new engine does not
-depend on them.
-
 ## Tests
 
 ```bash
-python3 test_proto2.py        # new engine: parameters, rules, packs, pipeline
-python3 test_installation.py  # legacy calculator still imports and runs
+python3 test_proto2.py        # parameters, rules, packs, pipeline
+python3 test_installation.py  # installation smoke test
 ```
 
 `test_proto2.py` currently covers parameter resolution, missing/overlapping
@@ -321,13 +315,14 @@ taxes, and `load_pack`.
 
 This is a prototype. Deliberately out of scope for now:
 
-- Federal and Minnesota AMT in the new engine.
+- Federal and Minnesota AMT (future work).
+- Additional Medicare tax (future work).
 - The refundable additional child tax credit and full Form 1116 foreign tax
   credit computation.
 - Minnesota itemized deductions (Schedule M1SA) and the remaining Schedule M1M
   additions and subtractions.
 - Minnesota nonrefundable credits.
-- California state tax in the new engine.
+- California state tax (not planned).
 - Full tax-code coverage; only what is needed is implemented.
 - Versioning the `TaxUnit`/`Income` input schema by year (inputs are facts, not
   law).

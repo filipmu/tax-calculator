@@ -1219,13 +1219,16 @@ def test_mn_coverage_checks() -> None:
     } <= codes
 
 
-def test_mn_2027_fails_loudly() -> None:
-    try:
-        build_policy("MN", "income", 2027)
-    except NoEffectiveVersionError as exc:
-        assert "2027" in str(exc)
-    else:
-        raise AssertionError("expected 2027 Minnesota data to be unavailable")
+def test_mn_2025_and_later_fail_loudly() -> None:
+    for year in (2025, 2026, 2027):
+        try:
+            build_policy("MN", "income", year)
+        except NoEffectiveVersionError as exc:
+            assert str(year) in str(exc)
+        else:
+            raise AssertionError(
+                f"expected {year} Minnesota data to be unavailable"
+            )
 
 
 def test_us_treasury_interest_cannot_exceed_taxable_interest() -> None:
@@ -1671,7 +1674,7 @@ def main() -> None:
         test_mn_mfs_thresholds_are_halved,
         test_mn_tax_is_an_addon,
         test_mn_coverage_checks,
-        test_mn_2027_fails_loudly,
+        test_mn_2025_and_later_fail_loudly,
         test_us_treasury_interest_cannot_exceed_taxable_interest,
         test_us_treasury_dividends_cannot_exceed_ordinary_dividends,
         test_us_treasury_dividends_do_not_change_federal_agi,

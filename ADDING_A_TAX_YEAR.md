@@ -97,8 +97,7 @@ The 2025 example below does both:
   high-AGI taxpayers.
 
 > The 2025 values below are **illustrative**. Replace them with the official
-> IRS Revenue Procedure (and FTB guidance for California) before relying on
-> them.
+> IRS Revenue Procedure before relying on them.
 
 ---
 
@@ -650,8 +649,8 @@ python3 test_proto2.py
 python3 test_installation.py
 ```
 
-Then run the notebook top to bottom. `test_installation.py` checks the legacy
-`TaxCalculator` path, which proto2 does not modify.
+Then run the notebook top to bottom. `test_installation.py` is a smoke test
+for the new parameter/policy engine.
 
 ---
 

@@ -1,203 +1,140 @@
 # Quick Start Guide
 
+The calculator uses year-versioned parameters and rules. Federal income tax,
+Net Investment Income Tax (NIIT), and Minnesota income tax are supported for
+the illustrative 2023–2024 public catalog; additional years and reviewed law
+data belong in a private law pack.
+
+> **Not tax advice.** The public example pack is illustrative and not
+> authoritative. A warning is emitted when it is used.
+
 ## Installation
 
-1. **Navigate to the project directory:**
-   ```bash
-   cd /home/azhar/tax-calculator
-   ```
-
-2. **Activate the virtual environment:**
-   ```bash
-   source venv/bin/activate
-   ```
-
-3. **Install additional dependencies (for Jupyter):**
-   ```bash
-   pip install jupyter pandas matplotlib
-   ```
-
-## Usage in Jupyter Lab
-
-### Start Jupyter Lab:
 ```bash
-cd /home/azhar/tax-calculator
-source venv/bin/activate
-jupyter lab
+cd /path/to/tax-calculator
+pip install -e .
+python3 test_installation.py
 ```
 
-Then open the example notebook: `examples/tax_analysis_example.ipynb`
-
-### Quick Example in Jupyter:
+## Basic federal calculation
 
 ```python
 from taxcalc import (
     FilingStatus,
+    Income,
     Person,
     TaxUnit,
-    Income,
-    ItemizedDeductions,
-    TaxCalculator2024
+    build_policy,
+    compute_federal_income_tax,
 )
 
-# Define your tax scenario
-taxpayer = TaxUnit(
+unit = TaxUnit(
+    filing_status=FilingStatus.SINGLE,
+    primary=Person(age=40),
+    income=Income(
+        wages_w2=150_000,
+        taxable_interest=2_000,
+        ordinary_dividends=5_000,
+        qualified_dividends=5_000,
+    ),
+)
+
+policy = build_policy("federal", "income", 2024)
+result = compute_federal_income_tax(unit, policy)
+
+print(result.agi)
+print(result.taxable_income)
+print(result.net_tax)
+print(result.deductions)
+print(result.credits)
+```
+
+Itemized deductions are supplied on the unit:
+
+```python
+from taxcalc import ItemizedDeductions
+
+unit = TaxUnit(
     filing_status=FilingStatus.MARRIED_JOINT,
     primary=Person(age=45),
     spouse=Person(age=43),
-    income=Income(
-        wages_w2=400000,
-        long_term_capital_gain_loss=100000,
-        ordinary_dividends=15000,
-        qualified_dividends=15000
-    )
+    income=Income(wages_w2=400_000),
+    itemized=ItemizedDeductions(
+        state_local_income_taxes=25_000,
+        mortgage_interest=35_000,
+        cash_contributions_50pct_orgs=40_000,
+    ),
 )
-
-itemized = ItemizedDeductions(
-    state_local_income_taxes=25000,
-    mortgage_interest=35000,
-    cash_contributions_50pct_orgs=40000
-)
-
-# Calculate taxes
-calc = TaxCalculator2024(taxpayer, itemized)
-results = calc.calculate_all_taxes()
-
-# View results
-print(calc.generate_summary_report(results))
 ```
 
-## Usage in Python Scripts
+## Multiple taxes on one return
 
-### Run the example script:
+```python
+from taxcalc import build_policy, compute_return, format_return_report
+
+policies = {
+    "Fed": build_policy("federal", "income", 2024),
+    "niit": build_policy("federal", "niit", 2024),
+    "MN": build_policy("MN", "income", 2024),
+}
+result = compute_return(unit, policies)
+
+print(result.parts["Fed"])
+print(result.parts["niit"])
+print(result.parts["MN"])
+print(result.total_tax)
+print(format_return_report(result))
+```
+
+Minnesota is an add-on tax keyed `"MN"`. Its result is available as
+`result.detail["MN"]` (an `MNIncomeResult`); NIIT detail is
+`result.detail["niit"]` (`NIITDetail`).
+
+## Changing assumptions
+
+Use `overrides` for a quick what-if without editing the catalog:
+
+```python
+policy = build_policy(
+    "federal",
+    "income",
+    2024,
+    overrides={"standard_deduction": {"single": [20_000]}},
+)
+```
+
+For reviewed figures, later tax years, or changed formulas, use a private
+`LawPack` loaded with `load_pack()`. See
+[`examples/private_law/README.md`](examples/private_law/README.md) and
+[`CUSTOM_CONFIG_GUIDE.md`](CUSTOM_CONFIG_GUIDE.md).
+
+## Missing years fail loudly
+
+There is no fallback to an earlier year:
+
+```python
+from taxcalc import NoEffectiveVersionError, build_policy
+
+try:
+    build_policy("federal", "income", 2025)
+except NoEffectiveVersionError as exc:
+    print(exc)
+```
+
+## Coverage checks
+
+Populated inputs that the active rules do not fully model are reported on
+`result.coverage` and as warnings. By default `compute_return` raises when an
+input would be ignored entirely. Use `coverage="warn"` to compute anyway or
+`coverage="off"` to suppress checks.
+
+## Tests and examples
+
 ```bash
-cd /home/azhar/tax-calculator
-source venv/bin/activate
-python examples/simple_example.py
+python3 test_proto2.py        # parameter, rule, and pipeline tests
+python3 test_installation.py  # installation smoke test
+python3 examples/private_law_demo.py
 ```
 
-### Create your own script:
-
-```python
-# my_tax_calculation.py
-from taxcalc import *
-
-# Your tax data here
-taxpayer = TaxUnit(
-    filing_status=FilingStatus.SINGLE,
-    primary=Person(age=30),
-    income=Income(wages_w2=150000)
-)
-itemized = ItemizedDeductions()
-
-calc = TaxCalculator2024(taxpayer, itemized)
-results = calc.calculate_all_taxes()
-
-print(f"Total Tax: ${results.total_tax_liability:,.2f}")
-print(f"Effective Rate: {results.effective_total_rate*100:.2f}%")
-```
-
-Then run:
-```bash
-source venv/bin/activate
-python my_tax_calculation.py
-```
-
-## Key Features to Try
-
-1. **Compare Standard vs Itemized Deductions**
-   - Create two calculations with same income
-   - One with empty ItemizedDeductions()
-   - One with your itemized amounts
-   - Compare total_tax_liability
-
-2. **Analyze Capital Gains Impact**
-   - Add long_term_capital_gain_loss to `Income`
-   - Note preferential tax treatment (0%, 15%, 20%)
-
-3. **Check AMT Exposure**
-   - Add AMTAdjustments with iso_bargain_element
-   - Review results.amt_owed in output
-
-4. **Charitable Giving Analysis**
-   - Vary cash_contributions_50pct_orgs amounts
-   - Calculate tax savings per dollar donated
-
-## Common Scenarios
-
-### Scenario 1: Basic W-2 Employee
-```python
-taxpayer = TaxUnit(
-    filing_status=FilingStatus.SINGLE,
-    primary=Person(age=30),
-    income=Income(wages_w2=150000)
-)
-itemized = ItemizedDeductions()
-```
-
-### Scenario 2: High-Income with Investments
-```python
-taxpayer = TaxUnit(
-    filing_status=FilingStatus.MARRIED_JOINT,
-    primary=Person(age=45),
-    spouse=Person(age=43),
-    income=Income(
-        wages_w2=400000,
-        long_term_capital_gain_loss=100000,
-        ordinary_dividends=20000,
-        qualified_dividends=20000
-    )
-)
-itemized = ItemizedDeductions(
-    state_local_income_taxes=25000,
-    mortgage_interest=35000
-)
-```
-
-### Scenario 3: ISO Exercise (AMT)
-```python
-taxpayer = TaxUnit(
-    filing_status=FilingStatus.SINGLE,
-    primary=Person(age=35),
-    income=Income(wages_w2=250000)
-)
-itemized = ItemizedDeductions(state_local_income_taxes=30000)
-amt_adj = AMTAdjustments(iso_bargain_element=200000)
-calc = TaxCalculator2024(taxpayer, itemized, amt_adj)
-```
-
-## Understanding the Results
-
-The `LegacyTaxResults` object contains all calculations:
-
-- `gross_income` - Total income
-- `agi` - Adjusted Gross Income
-- `taxable_income` - Income after deductions
-- `federal_income_tax` - Regular federal tax on ordinary income
-- `capital_gains_tax` - Federal tax on LTCG and qualified dividends
-- `amt_owed` - Alternative Minimum Tax (if applicable)
-- `niit_owed` - Net Investment Income Tax (3.8%)
-- `california_income_tax` - California state income tax
-- `total_tax_liability` - Combined federal and California taxes
-- `effective_total_rate` - Overall effective tax rate
-
-## Tips
-
-1. **Pre-tax contributions**: Add up Schedule 1 adjustments (for example, IRA and student loan interest) and enter the total in `Income.adjustments_sched_1`; subtract 401(k) and HSA contributions from wages_w2 before input
-2. **SALT cap**: Federal SALT deduction automatically capped at $10,000
-3. **Charitable limits**: Cash contributions limited to 60% of AGI, property to 30%
-4. **Medical expenses**: Only amount exceeding 7.5% of AGI is deductible
-5. **California differences**: CA taxes capital gains as ordinary income, has lower standard deduction
-
-## Next Steps
-
-1. Open `examples/tax_analysis_example.ipynb` for detailed examples
-2. Review `README.md` for complete API documentation
-3. Modify examples to match your specific tax situation
-4. Use visualizations to understand tax breakdown
-
-## Getting Help
-
-- Check the examples directory for common use cases
-- Review the README.md for detailed documentation
-- All calculations show line-by-line breakdowns in the summary report
+See [`README.md`](README.md) for the full API, coverage table, and extension
+guide.
